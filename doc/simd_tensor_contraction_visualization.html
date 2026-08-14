@@ -1,0 +1,1363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cache-Blocked SIMD Tensor Contraction 3D Visualizer</title>
+    <style>
+        :root {
+            --bg-color: #0b1120;
+            --panel-bg: rgba(15, 23, 42, 0.92);
+            --panel-border: #1e293b;
+            --panel-border-bright: #334155;
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --accent-freeA: #38bdf8;
+            --accent-freeB: #f43f5e;
+            --accent-contract: #10b981;
+            --accent-output: #a855f7;
+            --accent-l1: #06b6d4;
+            --accent-l2: #f59e0b;
+            --accent-fma: #ec4899;
+            --primary: #6366f1;
+            --primary-hover: #4f46e5;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            overflow: hidden;
+            height: 100vh;
+            width: 100vw;
+            display: flex;
+        }
+
+        #canvas-container {
+            flex: 1;
+            height: 100%;
+            position: relative;
+        }
+
+        #ui-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 16px 22px;
+            box-sizing: border-box;
+        }
+
+        .interactive {
+            pointer-events: auto;
+        }
+
+        /* Top Bar */
+        .top-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 16px;
+        }
+
+        .header-panel {
+            background: var(--panel-bg);
+            backdrop-filter: blur(14px);
+            border: 1px solid var(--panel-border-bright);
+            border-radius: 14px;
+            padding: 14px 20px;
+            max-width: 620px;
+            box-shadow: 0 20px 30px -10px rgba(0, 0, 0, 0.6);
+        }
+
+        .example-selector-panel {
+            background: var(--panel-bg);
+            backdrop-filter: blur(14px);
+            border: 1px solid var(--panel-border-bright);
+            border-radius: 14px;
+            padding: 12px 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            box-shadow: 0 15px 25px -5px rgba(0, 0, 0, 0.5);
+        }
+
+        .selector-title {
+            font-size: 0.72rem;
+            font-weight: 700;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+        }
+
+        .example-pills {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+
+        .pill-btn {
+            background: #1e293b;
+            color: var(--text-muted);
+            border: 1px solid #334155;
+            padding: 5px 12px;
+            border-radius: 7px;
+            font-size: 0.76rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .pill-btn:hover {
+            color: var(--text-main);
+            background: #334155;
+        }
+
+        .pill-btn.active {
+            background: var(--primary);
+            color: white;
+            border-color: var(--primary);
+            box-shadow: 0 0 12px rgba(99, 102, 241, 0.45);
+        }
+
+        .stage-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 3px 9px;
+            border-radius: 14px;
+            background: linear-gradient(135deg, var(--primary), #818cf8);
+            color: white;
+            font-size: 0.7rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            margin-bottom: 4px;
+        }
+
+        .stage-title {
+            font-size: 1.15rem;
+            font-weight: 700;
+            margin-bottom: 3px;
+            color: #ffffff;
+        }
+
+        .stage-desc {
+            font-size: 0.83rem;
+            color: var(--text-muted);
+            line-height: 1.35;
+            margin-bottom: 6px;
+        }
+
+        .formula-container {
+            padding: 5px 10px;
+            background: rgba(11, 17, 32, 0.85);
+            border: 1px solid var(--panel-border);
+            border-radius: 6px;
+            font-family: "JetBrains Mono", Consolas, Menlo, monospace;
+            font-size: 0.78rem;
+            color: #38bdf8;
+        }
+
+        /* Right Panel: SIMD Live Inspector & Legend */
+        .right-column {
+            position: absolute;
+            top: 90px;
+            right: 22px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            width: 320px;
+        }
+
+        .simd-inspector-panel {
+            background: var(--panel-bg);
+            backdrop-filter: blur(14px);
+            border: 1px solid var(--panel-border-bright);
+            border-radius: 14px;
+            padding: 14px;
+            box-shadow: 0 15px 30px -10px rgba(0, 0, 0, 0.6);
+        }
+
+        .inspector-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 8px;
+        }
+
+        .inspector-title {
+            font-size: 0.72rem;
+            font-weight: 700;
+            color: var(--accent-l1);
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+        }
+
+        .simd-op-card {
+            background: #0f172a;
+            border: 1px solid #1e293b;
+            border-radius: 8px;
+            padding: 8px 10px;
+            font-family: "JetBrains Mono", Consolas, monospace;
+            font-size: 0.73rem;
+            margin-bottom: 6px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .op-label {
+            color: var(--accent-fma);
+            font-weight: 700;
+            font-size: 0.68rem;
+            text-transform: uppercase;
+        }
+
+        .op-code {
+            color: #e2e8f0;
+            word-break: break-all;
+        }
+
+        .register-lanes {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            gap: 2px;
+            margin-top: 2px;
+        }
+
+        .lane-box {
+            background: #1e293b;
+            border: 1px solid #334155;
+            border-radius: 3px;
+            height: 16px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.62rem;
+            color: #94a3b8;
+            transition: all 0.2s ease;
+        }
+
+        .lane-box.active-broadcast {
+            background: var(--accent-freeA);
+            color: #0b1120;
+            font-weight: 700;
+        }
+
+        .lane-box.active-load {
+            background: var(--accent-l2);
+            color: #0b1120;
+            font-weight: 700;
+        }
+
+        .lane-box.active-acc {
+            background: var(--accent-output);
+            color: #ffffff;
+            font-weight: 700;
+        }
+
+        /* Legend Panel */
+        .legend-panel {
+            background: var(--panel-bg);
+            backdrop-filter: blur(14px);
+            border: 1px solid var(--panel-border);
+            border-radius: 12px;
+            padding: 10px 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .legend-title {
+            font-size: 0.68rem;
+            font-weight: 700;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .legend-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px 12px;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.74rem;
+        }
+
+        .color-box {
+            width: 12px;
+            height: 12px;
+            border-radius: 3px;
+            box-shadow: 0 0 6px rgba(0,0,0,0.3);
+        }
+
+        /* Bottom Controls Bar */
+        .controls-bar {
+            background: var(--panel-bg);
+            backdrop-filter: blur(14px);
+            border: 1px solid var(--panel-border-bright);
+            border-radius: 14px;
+            padding: 10px 20px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            max-width: 800px;
+            margin: 0 auto;
+            width: 100%;
+            box-shadow: 0 20px 30px -10px rgba(0, 0, 0, 0.6);
+            gap: 14px;
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+
+        .btn {
+            background: #1e293b;
+            color: var(--text-main);
+            border: 1px solid #334155;
+            padding: 6px 12px;
+            border-radius: 7px;
+            font-size: 0.78rem;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            transition: all 0.2s ease;
+        }
+
+        .btn:hover:not(:disabled) {
+            background: #334155;
+            border-color: #475569;
+            transform: translateY(-1px);
+        }
+
+        .btn:disabled {
+            opacity: 0.35;
+            cursor: not-allowed;
+        }
+
+        .btn-primary {
+            background: var(--primary);
+            border-color: var(--primary);
+            color: white;
+        }
+
+        .btn-primary:hover:not(:disabled) {
+            background: var(--primary-hover);
+            border-color: var(--primary-hover);
+        }
+
+        .step-indicators {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+
+        .dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #334155;
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+
+        .dot:hover {
+            background: #475569;
+        }
+
+        .dot.active {
+            background: var(--primary);
+            transform: scale(1.35);
+            box-shadow: 0 0 10px rgba(99, 102, 241, 0.6);
+        }
+
+        /* 3D Tooltip */
+        #tooltip {
+            position: absolute;
+            display: none;
+            background: rgba(11, 17, 32, 0.95);
+            border: 1px solid #475569;
+            padding: 8px 12px;
+            border-radius: 7px;
+            font-size: 0.78rem;
+            font-family: "JetBrains Mono", Consolas, monospace;
+            pointer-events: none;
+            z-index: 100;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.7);
+        }
+    </style>
+
+    <!-- Three.js & Controls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tween.js/18.6.4/tween.umd.js"></script>
+</head>
+<body>
+
+<div id="canvas-container"></div>
+
+<div id="ui-overlay">
+    <!-- Top Bar -->
+    <div class="top-bar">
+        <!-- Header Info -->
+        <div class="header-panel interactive">
+            <div class="stage-badge" id="stage-badge">Stage 1 / 5: Initial Tensors</div>
+            <h1 class="stage-title" id="stage-title">Multi-Dimensional Input Tensors</h1>
+            <p class="stage-desc" id="stage-desc"></p>
+            <div class="formula-container" id="stage-formula"></div>
+        </div>
+
+        <!-- Example Selector -->
+        <div class="example-selector-panel interactive">
+            <div class="selector-title">Select Contraction Example:</div>
+            <div class="example-pills">
+                <button class="pill-btn" data-example="2dx1d">2D × 1D (Mat-Vec)</button>
+                <button class="pill-btn" data-example="2dx2d">2D × 2D (GEMM)</button>
+                <button class="pill-btn" data-example="3dx3d">3D × 3D (Tensor)</button>
+                <button class="pill-btn active" data-example="large_tiled">128 × 128 (>64 Multi-Iteration)</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Right Column: SIMD Inspector + Legend -->
+    <div class="right-column interactive">
+        <!-- SIMD Micro-Op Live Inspector -->
+        <div class="simd-inspector-panel">
+            <div class="inspector-header">
+                <div class="inspector-title">⚡ Java Vector API (SIMD Unit)</div>
+            </div>
+
+            <!-- Step 1: Scalar Broadcast -->
+            <div class="simd-op-card" id="card-broadcast">
+                <div class="op-label">1. Scalar Broadcast (L1 → Register)</div>
+                <div class="op-code">vecA = FloatVector.broadcast(SPECIES, aVal)</div>
+                <div class="register-lanes" id="lanes-vecA">
+                    <div class="lane-box active-broadcast">a</div>
+                    <div class="lane-box active-broadcast">a</div>
+                    <div class="lane-box active-broadcast">a</div>
+                    <div class="lane-box active-broadcast">a</div>
+                    <div class="lane-box active-broadcast">a</div>
+                    <div class="lane-box active-broadcast">a</div>
+                    <div class="lane-box active-broadcast">a</div>
+                    <div class="lane-box active-broadcast">a</div>
+                </div>
+            </div>
+
+            <!-- Step 2: Vector Load -->
+            <div class="simd-op-card" id="card-load">
+                <div class="op-label">2. 4x Vector Loads (L2 Panel → Registers)</div>
+                <div class="op-code">vecB0..3 = FloatVector.fromArray(packedB, j)</div>
+                <div class="register-lanes" id="lanes-vecB">
+                    <div class="lane-box active-load">b0</div>
+                    <div class="lane-box active-load">b1</div>
+                    <div class="lane-box active-load">b2</div>
+                    <div class="lane-box active-load">b3</div>
+                    <div class="lane-box active-load">b4</div>
+                    <div class="lane-box active-load">b5</div>
+                    <div class="lane-box active-load">b6</div>
+                    <div class="lane-box active-load">b7</div>
+                </div>
+            </div>
+
+            <!-- Step 3: FMA Vector Accumulation -->
+            <div class="simd-op-card" id="card-fma">
+                <div class="op-label">3. 4-Way Unrolled FMA (acc += vecA * vecB)</div>
+                <div class="op-code">acc0 = vecA.fma(vecB0, acc0) ... acc3</div>
+                <div class="register-lanes" id="lanes-acc">
+                    <div class="lane-box active-acc">Σ0</div>
+                    <div class="lane-box active-acc">Σ1</div>
+                    <div class="lane-box active-acc">Σ2</div>
+                    <div class="lane-box active-acc">Σ3</div>
+                    <div class="lane-box active-acc">Σ4</div>
+                    <div class="lane-box active-acc">Σ5</div>
+                    <div class="lane-box active-acc">Σ6</div>
+                    <div class="lane-box active-acc">Σ7</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Legend -->
+        <div class="legend-panel">
+            <div class="legend-title">Memory Hierarchy Legend</div>
+            <div class="legend-grid">
+                <div class="legend-item">
+                    <div class="color-box" style="background: var(--accent-freeA);"></div>
+                    <span>Free A (M)</span>
+                </div>
+                <div class="legend-item">
+                    <div class="color-box" style="background: var(--accent-contract);"></div>
+                    <span>Contract (K)</span>
+                </div>
+                <div class="legend-item">
+                    <div class="color-box" style="background: var(--accent-freeB);"></div>
+                    <span>Free B (N)</span>
+                </div>
+                <div class="legend-item">
+                    <div class="color-box" style="background: var(--accent-l1);"></div>
+                    <span>L1 Cache (Ac)</span>
+                </div>
+                <div class="legend-item">
+                    <div class="color-box" style="background: var(--accent-l2);"></div>
+                    <span>L2 Panel (Bc)</span>
+                </div>
+                <div class="legend-item">
+                    <div class="color-box" style="background: var(--accent-output);"></div>
+                    <span>Result C</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bottom Controls Bar -->
+    <div class="controls-bar interactive">
+        <div class="btn-group">
+            <button class="btn" id="btn-prev" disabled>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M19 12H5M12 19l-7-7 7-7"/>
+                </svg>
+                Prev
+            </button>
+            <button class="btn btn-primary" id="btn-play">
+                <svg id="play-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M8 5v14l11-7z"/>
+                </svg>
+                <span>Play</span>
+            </button>
+            <button class="btn" id="btn-next">
+                Next
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M5 12h14M12 5l7 7-7 7"/>
+                </svg>
+            </button>
+        </div>
+
+        <div class="step-indicators" id="step-dots">
+            <div class="dot active" data-step="0"></div>
+            <div class="dot" data-step="1"></div>
+            <div class="dot" data-step="2"></div>
+            <div class="dot" data-step="3"></div>
+            <div class="dot" data-step="4"></div>
+        </div>
+
+        <button class="btn" id="btn-reset">Reset Camera</button>
+    </div>
+</div>
+
+<div id="tooltip"></div>
+
+<script>
+    // --- COLOR PALETTE ---
+    const COLOR_FREE_A = 0x38bdf8;   // Light Blue
+    const COLOR_FREE_B = 0xf43f5e;   // Rose/Pink
+    const COLOR_CONTRACT = 0x10b981; // Emerald Green
+    const COLOR_L1 = 0x06b6d4;       // Cyan L1 Cache / Active Row
+    const COLOR_L2 = 0xf59e0b;       // Amber L2 Cache Buffer
+    const COLOR_OUTPUT = 0xa855f7;   // Purple Result
+
+    // --- EXAMPLE CONFIGURATIONS ---
+    const EXAMPLES = {
+        "large_tiled": {
+            name: "128 × 128 (>64 Multi-Iteration)",
+            shapeA: [128, 128],
+            shapeB: [128, 128],
+            resultShape: [128, 128],
+            M: 128, K: 128, N: 128,
+            stages: [
+                {
+                    badge: "Stage 1 / 5: Large Matrix Problem (128 × 128)",
+                    title: "Large Matrices Exceeding L1 Tile Limits (64×64)",
+                    desc: "Matrix A [128, 128] and Matrix B [128, 128] exceed the L1 block size (Mb=64, Kb=64, Nb=64). Upfront permutation would waste memory. Instead, Cache-Blocking executes across 8 tile iterations.",
+                    formula: "Problem: A [128 × 128]  ×  B [128 × 128]  ==>  C [128 × 128]  (16,384 elements)"
+                },
+                {
+                    badge: "Stage 2 / 5: 2D Block-Grid Partitioning",
+                    title: "Decomposition into 2×2×2 = 8 Cache Blocks",
+                    desc: "The 128×128 matrices are partitioned into (64×64) blocks: (M0, M1), (K0, K1), (N0, N1). Each block fits perfectly in CPU L1 data cache and L2 cache.",
+                    formula: "Block Grid: 2 M-blocks (Mb=64), 2 K-blocks (Kb=64), 2 N-blocks (Nb=64)"
+                },
+                {
+                    badge: "Stage 3 / 5: Iteration 1 vs 2 Cache Streaming",
+                    title: "L1 Cache Tile (Mb=64) & L2 Panel (Kb×Nb=64×64)",
+                    desc: "Iteration 1 (K0=0..63): Initial write to C. Iteration 2 (K0=64..127): Streams new K-block into L1/L2 and accumulates (+==) directly in registers before writing C!",
+                    formula: "Iter 1: C[0..63, 0..63] = A[k0] · B[k0]  |  Iter 2: C[0..63, 0..63] += A[k1] · B[k1]"
+                },
+                {
+                    badge: "Stage 4 / 5: SIMD FMA Vector Micro-Kernel",
+                    title: "4-Way Unrolled SIMD Loop on Active (64×64) Tile",
+                    desc: "Inside each 64×64 block, the inner loop processes 32 floats per iteration via 4x unrolled vector registers: acc0..3 = vecA.fma(vecB0..3, acc0..3).",
+                    formula: "Throughput: 32 FMA operations per cycle  |  Auxiliary Memory: O(1) (256 KB thread-local)"
+                },
+                {
+                    badge: "Stage 5 / 5: Multi-Block Output Matrix Assembly",
+                    title: "Complete 128×128 Matrix Result Computed",
+                    desc: "All 8 block iterations complete with zero GC allocation and optimal cache bandwidth. All 16,384 floats are populated in native memory!",
+                    formula: "Result: NDArray C [128 × 128]  |  Working Memory: Bounded O(1)"
+                }
+            ]
+        },
+        "2dx1d": {
+            name: "2D Matrix × 1D Vector",
+            shapeA: [4, 3],
+            shapeB: [3],
+            resultShape: [4],
+            M: 4, K: 3, N: 1,
+            stages: [
+                {
+                    badge: "Stage 1 / 5: 2D Matrix × 1D Vector",
+                    title: "Matrix-Vector Product Contraction",
+                    desc: "Matrix A [4, 3] contracts along axis 1 (size 3) with Vector B [3] along axis 0 (size 3). Output is a 1D vector of length 4.",
+                    formula: "Matrix A [4 × 3]  ×  Vector B [3]  ==>  Vector C [4]"
+                },
+                {
+                    badge: "Stage 2 / 5: Cache-Blocked Partitioning",
+                    title: "Partitioning into L1/L2 Cache Tiles",
+                    desc: "Matrix rows of A are streamed into L1 Cache without allocating auxiliary native memory. Vector B fits directly in CPU cache.",
+                    formula: "Block size: Mb = 4 rows, Kb = 3 elements, Nb = 1 column"
+                },
+                {
+                    badge: "Stage 3 / 5: L1 Cache & L2 Cache Ingestion",
+                    title: "Active Tile in L1 Data Cache",
+                    desc: "Row i of A is loaded into L1 Data Cache. Vector B is broadcast/loaded from L2/L1 cache with zero intermediate permutation copies.",
+                    formula: "L1 Cache: Row A[i, :] (3 floats)  |  L2/L1 Cache: Vector B (3 floats)"
+                },
+                {
+                    badge: "Stage 4 / 5: SIMD FMA Vector Execution",
+                    title: "SIMD Vector Dot-Product / FMA",
+                    desc: "Vectors vecA and vecB are multiplied via FMA instructions: acc = vecA.fma(vecB, acc) followed by lane reduction into C[i].",
+                    formula: "C[i] = Σ A[i, k] · B[k]  (4-way unrolled Vector FMA)"
+                },
+                {
+                    badge: "Stage 5 / 5: Output Vector Result",
+                    title: "Output Vector C Assembly",
+                    desc: "Result vector C [4] is computed directly in native memory with 0 bytes of temporary heap or off-heap allocation.",
+                    formula: "Result: NDArray C [4]  |  Auxiliary Memory: O(1) (0 bytes)"
+                }
+            ]
+        },
+        "2dx2d": {
+            name: "2D Matrix × 2D Matrix (GEMM)",
+            shapeA: [3, 4],
+            shapeB: [4, 5],
+            resultShape: [3, 5],
+            M: 3, K: 4, N: 5,
+            stages: [
+                {
+                    badge: "Stage 1 / 5: 2D Matrix × 2D Matrix",
+                    title: "Standard 2D GEMM Contraction",
+                    desc: "Matrix A [3, 4] and Matrix B [4, 5] share contracted inner dimension K = 4. Result is Matrix C of shape [3, 5] (15 elements).",
+                    formula: "Matrix A [3 × 4]  ×  Matrix B [4 × 5]  ==>  Matrix C [3 × 5]"
+                },
+                {
+                    badge: "Stage 2 / 5: Cache-Blocked Partitioning",
+                    title: "Decomposition into Cache Tiles (Mb × Kb × Nb)",
+                    desc: "Matrix multiplication is tiled into small blocks that fit in CPU L1/L2 data cache, avoiding whole-array copies.",
+                    formula: "Tile A (Mb × Kb) in L1 Cache  ×  Tile B (Kb × Nb) in L2 Cache"
+                },
+                {
+                    badge: "Stage 3 / 5: L1 Cache & L2 Panel Packing",
+                    title: "L2 Cache Panel Bc & L1 Cache Row Ac",
+                    desc: "Since B is already in row-major order, it streams directly from L2 cache. Active row of A is held in L1 data cache.",
+                    formula: "L1 Cache: Ac[i, :] (4 floats)  |  L2 Cache: Bc (4 × 5 = 20 floats)"
+                },
+                {
+                    badge: "Stage 4 / 5: 4-Way Unrolled SIMD FMA",
+                    title: "Java Vector API SIMD Micro-Kernel",
+                    desc: "Scalar aVal = A[i, k] is broadcast to vecA. Four vector chunks of B are loaded and accumulated into acc0..3 simultaneously.",
+                    formula: "acc0..3 = vecA.fma(vecB0..3, acc0..3)  ==>  acc.intoMemorySegment(C)"
+                },
+                {
+                    badge: "Stage 5 / 5: Output Matrix C",
+                    title: "Complete 2D Output Matrix Result",
+                    desc: "All 15 elements of Matrix C [3, 5] are written with full SIMD acceleration and zero GC garbage.",
+                    formula: "Result: NDArray C [3 × 5]  |  Auxiliary Memory: O(1)"
+                }
+            ]
+        },
+        "3dx3d": {
+            name: "3D Tensor × 3D Tensor",
+            shapeA: [2, 3, 4],
+            shapeB: [4, 5, 2],
+            resultShape: [2, 3, 5, 2],
+            M: 6, K: 4, N: 10,
+            stages: [
+                {
+                    badge: "Stage 1 / 5: 3D Tensor × 3D Tensor",
+                    title: "N-Dimensional Tensor Contraction",
+                    desc: "Tensor A [2, 3, 4] and Tensor B [4, 5, 2] share contracted axis K = 4. Result is 4D tensor C of shape [2, 3, 5, 2] (60 elements).",
+                    formula: "Tensor A [2, 3, 4]  ×  Tensor B [4, 5, 2]  ==>  Tensor C [2, 3, 5, 2]"
+                },
+                {
+                    badge: "Stage 2 / 5: Cache-Blocked Partitioning",
+                    title: "Decomposition into Subspace Cache Tiles",
+                    desc: "Subspace free dimensions of A (M=6) and B (N=10) are partitioned into cache-friendly blocks, bounding working memory to O(1).",
+                    formula: "M = 2×3 = 6 (Free A)  |  K = 4 (Contracted)  |  N = 5×2 = 10 (Free B)"
+                },
+                {
+                    badge: "Stage 3 / 5: L1 Cache & L2 Thread-Local Buffer",
+                    title: "Zero-Copy A + L2 Packed Panel of B",
+                    desc: "Tensor A is read on the fly via SubspaceIndexer into L1 Cache. Tensor B's tile is packed into a 256 KB thread-local buffer in L2 cache.",
+                    formula: "L1 Cache: A[i, :] on-the-fly  |  L2 Cache: PACKED_B_BUFFER[k, j]"
+                },
+                {
+                    badge: "Stage 4 / 5: 4-Way Unrolled SIMD FMA",
+                    title: "SIMD Vector Micro-Kernel on L1/L2 Tiles",
+                    desc: "Vector registers load contiguous lanes from the packed L2 panel, broadcasting A scalars from L1 cache with 4x unrolled FMA throughput.",
+                    formula: "acc0..3 = vecA.fma(vecB0..3, acc0..3)  ==>  Store to C[i, j]"
+                },
+                {
+                    badge: "Stage 5 / 5: 4D Output Tensor Assembly",
+                    title: "4D Output Tensor C Assembled",
+                    desc: "The final 4D NDArray [2, 3, 5, 2] is fully populated in native memory with optimal cache reuse and zero off-heap leaks.",
+                    formula: "Result: 4D NDArray [2, 3, 5, 2] (60 floats)  |  Auxiliary Memory: O(1)"
+                }
+            ]
+        }
+    };
+
+    let currentExampleKey = "large_tiled";
+    let currentStage = 0;
+    let isPlaying = false;
+    let playTimer = null;
+
+    // --- THREE.JS SETUP ---
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b1120);
+
+    const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 1000);
+    camera.position.set(0, 20, 42);
+
+    const renderer = new THREE.WebGLRenderer({antialias: true});
+    renderer.setSize(container.clientWidth, container.clientHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    container.appendChild(renderer.domElement);
+
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.05;
+    controls.maxPolarAngle = Math.PI / 2 + 0.1;
+
+    // --- LIGHTING ---
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.7);
+    scene.add(ambientLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
+    dirLight.position.set(25, 45, 25);
+    dirLight.castShadow = true;
+    scene.add(dirLight);
+
+    const pointLight = new THREE.PointLight(0x6366f1, 1.3, 70);
+    pointLight.position.set(-12, 14, -10);
+    scene.add(pointLight);
+
+    // Floor Grid
+    const gridHelper = new THREE.GridHelper(90, 90, 0x1e293b, 0x0f172a);
+    gridHelper.position.y = -8;
+    scene.add(gridHelper);
+
+    // --- CACHE HIERARCHY 3D TRAYS ---
+    const cacheGroup = new THREE.Group();
+    scene.add(cacheGroup);
+
+    function createCacheTray(width, height, color, labelText) {
+        const trayGroup = new THREE.Group();
+
+        const planeGeo = new THREE.PlaneGeometry(width, height);
+        const planeMat = new THREE.MeshStandardMaterial({
+            color: color,
+            transparent: true,
+            opacity: 0.18,
+            roughness: 0.25,
+            metalness: 0.2,
+            side: THREE.DoubleSide
+        });
+        const plane = new THREE.Mesh(planeGeo, planeMat);
+        plane.rotation.x = -Math.PI / 2;
+        trayGroup.add(plane);
+
+        const edges = new THREE.EdgesGeometry(planeGeo);
+        const lineMat = new THREE.LineBasicMaterial({color: color, transparent: true, opacity: 0.8, linewidth: 2});
+        const wireframe = new THREE.LineSegments(edges, lineMat);
+        wireframe.rotation.x = -Math.PI / 2;
+        trayGroup.add(wireframe);
+
+        return trayGroup;
+    }
+
+    const l1Tray = createCacheTray(14, 7, COLOR_L1, "L1 Cache");
+    l1Tray.position.set(-8, -4, 0);
+    cacheGroup.add(l1Tray);
+
+    const l2Tray = createCacheTray(16, 9, COLOR_L2, "L2 Cache");
+    l2Tray.position.set(9, -4, 0);
+    cacheGroup.add(l2Tray);
+
+    // --- TENSOR CUBE BUILDER ---
+    const boxGeo = new THREE.BoxGeometry(0.85, 0.85, 0.85);
+
+    function createCube(color, opacity = 0.85) {
+        const mat = new THREE.MeshStandardMaterial({
+            color: color,
+            roughness: 0.25,
+            metalness: 0.15,
+            transparent: true,
+            opacity: opacity,
+        });
+        const mesh = new THREE.Mesh(boxGeo, mat);
+
+        const edges = new THREE.EdgesGeometry(boxGeo);
+        const lineMat = new THREE.LineBasicMaterial({color: 0xffffff, transparent: true, opacity: 0.25});
+        const wireframe = new THREE.LineSegments(edges, lineMat);
+        mesh.add(wireframe);
+
+        return mesh;
+    }
+
+    let blocksA = [];
+    let blocksB = [];
+    let blocksC = [];
+    const groupA = new THREE.Group();
+    const groupB = new THREE.Group();
+    const groupC = new THREE.Group();
+    scene.add(groupA);
+    scene.add(groupB);
+    scene.add(groupC);
+
+    function clearSceneMeshes() {
+        while (groupA.children.length > 0) groupA.remove(groupA.children[0]);
+        while (groupB.children.length > 0) groupB.remove(groupB.children[0]);
+        while (groupC.children.length > 0) groupC.remove(groupC.children[0]);
+        blocksA = [];
+        blocksB = [];
+        blocksC = [];
+    }
+
+    // --- BUILD EXAMPLE MESHES ---
+    function buildExample(exampleKey) {
+        clearSceneMeshes();
+        const ex = EXAMPLES[exampleKey];
+
+        if (exampleKey === "large_tiled") {
+            // Representative visual grid for 128x128 matrices: 2x2 macro-blocks (each representing 64x64 submatrices)
+            // Matrix A: 4 sub-blocks of 3x3 visual voxels each
+            const blockDim = 3; // 3x3 voxels per 64x64 block
+            for (let mb = 0; mb < 2; mb++) {
+                for (let kb = 0; kb < 2; kb++) {
+                    const blockIdx = mb * 2 + kb;
+                    for (let r = 0; r < blockDim; r++) {
+                        for (let c = 0; c < blockDim; c++) {
+                            const cube = createCube(COLOR_FREE_A);
+                            const origX = (kb * 3.5 + c - 3) * 0.95 - 12;
+                            const origY = (3 - (mb * 3.5 + r)) * 0.95 + 2;
+                            cube.position.set(origX, origY, 0);
+
+                            const isBlock0 = (mb === 0 && kb === 0);
+                            cube.userData = {
+                                origPos: new THREE.Vector3(origX, origY, 0),
+                                tiledPos: new THREE.Vector3((c - 1) * 0.9 - 10, (1 - r) * 0.9 + 2, (mb * 2 + kb) * 1.5 - 2),
+                                l1Pos: isBlock0 ? new THREE.Vector3((c - 1) * 1.0 - 8, -3.5, (r - 1) * 1.0) : new THREE.Vector3((c - 1) * 0.9 - 12, (1 - r) * 0.9 + 2, 0),
+                                simdPos: new THREE.Vector3(-3, (1 - r) * 0.85 + 1, (c - 1) * 0.85),
+                                color: COLOR_FREE_A,
+                                info: `Matrix A Tile (M${mb}, K${kb}) Sub-block (64×64 chunk)`
+                            };
+                            groupA.add(cube);
+                            blocksA.push(cube);
+                        }
+                    }
+                }
+            }
+
+            // Matrix B: 4 sub-blocks of 3x3 visual voxels each
+            for (let kb = 0; kb < 2; kb++) {
+                for (let nb = 0; nb < 2; nb++) {
+                    for (let r = 0; r < blockDim; r++) {
+                        for (let c = 0; c < blockDim; c++) {
+                            const cube = createCube(COLOR_CONTRACT);
+                            const origX = (nb * 3.5 + c - 3) * 0.95 + 12;
+                            const origY = (3 - (kb * 3.5 + r)) * 0.95 + 2;
+                            cube.position.set(origX, origY, 0);
+
+                            const isBlock0 = (kb === 0 && nb === 0);
+                            cube.userData = {
+                                origPos: new THREE.Vector3(origX, origY, 0),
+                                tiledPos: new THREE.Vector3((c - 1) * 0.9 + 10, (1 - r) * 0.9 + 2, (kb * 2 + nb) * 1.5 - 2),
+                                l1Pos: isBlock0 ? new THREE.Vector3((c - 1) * 1.0 + 9, -3.5, (1 - r) * 1.0) : new THREE.Vector3((c - 1) * 0.9 + 12, (1 - r) * 0.9 + 2, 0),
+                                simdPos: new THREE.Vector3((c - 1) * 0.85 + 1, (1 - r) * 0.85 + 1, 0),
+                                color: COLOR_CONTRACT,
+                                info: `Matrix B Tile (K${kb}, N${nb}) Sub-block (64×64 chunk)`
+                            };
+                            groupB.add(cube);
+                            blocksB.push(cube);
+                        }
+                    }
+                }
+            }
+
+            // Output Matrix C: 4 sub-blocks
+            for (let mb = 0; mb < 2; mb++) {
+                for (let nb = 0; nb < 2; nb++) {
+                    for (let r = 0; r < blockDim; r++) {
+                        for (let c = 0; c < blockDim; c++) {
+                            const cube = createCube(COLOR_OUTPUT, 0.0);
+                            const finalX = (nb * 3.5 + c - 3) * 0.95;
+                            const finalY = (3 - (mb * 3.5 + r)) * 0.95 + 1;
+                            cube.position.set(finalX, finalY, 0);
+
+                            cube.userData = {
+                                flatPos: new THREE.Vector3(finalX, finalY, 0),
+                                finalPos: new THREE.Vector3(finalX, finalY, 0),
+                                info: `Output C Tile (M${mb}, N${nb}) (64×64 elements)`
+                            };
+                            groupC.add(cube);
+                            blocksC.push(cube);
+                        }
+                    }
+                }
+            }
+
+        } else if (exampleKey === "2dx1d") {
+            for (let r = 0; r < 4; r++) {
+                for (let c = 0; c < 3; c++) {
+                    const cube = createCube(COLOR_FREE_A);
+                    const origX = (c - 1) * 1.1 - 10;
+                    const origY = (1.5 - r) * 1.1 + 2;
+                    cube.position.set(origX, origY, 0);
+
+                    cube.userData = {
+                        origPos: new THREE.Vector3(origX, origY, 0),
+                        tiledPos: new THREE.Vector3((c - 1) * 1.0 - 9, (1.5 - r) * 1.0 + 2, 0),
+                        l1Pos: new THREE.Vector3((c - 1) * 1.0 - 8, -3.5, (r - 1.5) * 0.9),
+                        simdPos: new THREE.Vector3(-2, (1.5 - r) * 0.9 + 1, (c - 1) * 0.9),
+                        color: COLOR_FREE_A,
+                        info: `Tensor A [${r}, ${c}] (Row ${r}, Col ${c})`
+                    };
+                    groupA.add(cube);
+                    blocksA.push(cube);
+                }
+            }
+
+            for (let k = 0; k < 3; k++) {
+                const cube = createCube(COLOR_CONTRACT);
+                const origX = (k - 1) * 1.1 + 8;
+                const origY = 2;
+                cube.position.set(origX, origY, 0);
+
+                cube.userData = {
+                    origPos: new THREE.Vector3(origX, origY, 0),
+                    tiledPos: new THREE.Vector3((k - 1) * 1.0 + 7, 2, 0),
+                    l1Pos: new THREE.Vector3((k - 1) * 1.0 + 8, -3.5, 0),
+                    simdPos: new THREE.Vector3(1, (1 - k) * 0.9 + 1, 0),
+                    color: COLOR_CONTRACT,
+                    info: `Vector B [${k}] (Index ${k})`
+                };
+                groupB.add(cube);
+                blocksB.push(cube);
+            }
+
+            for (let r = 0; r < 4; r++) {
+                const cube = createCube(COLOR_OUTPUT, 0.0);
+                const finalX = 0;
+                const finalY = (1.5 - r) * 1.2 + 1;
+                cube.position.set(finalX, finalY, 0);
+
+                cube.userData = {
+                    flatPos: new THREE.Vector3(finalX, finalY, 0),
+                    finalPos: new THREE.Vector3(finalX, finalY, 0),
+                    info: `Output C [${r}] = dot(A[${r}, :], B)`
+                };
+                groupC.add(cube);
+                blocksC.push(cube);
+            }
+
+        } else if (exampleKey === "2dx2d") {
+            for (let r = 0; r < 3; r++) {
+                for (let c = 0; c < 4; c++) {
+                    const cube = createCube(COLOR_FREE_A);
+                    const origX = (c - 1.5) * 1.1 - 12;
+                    const origY = (1 - r) * 1.1 + 2;
+                    cube.position.set(origX, origY, 0);
+
+                    cube.userData = {
+                        origPos: new THREE.Vector3(origX, origY, 0),
+                        tiledPos: new THREE.Vector3((c - 1.5) * 1.0 - 10, (1 - r) * 1.0 + 2, 0),
+                        l1Pos: new THREE.Vector3((c - 1.5) * 1.0 - 8, -3.5, (r - 1) * 1.0),
+                        simdPos: new THREE.Vector3(-3, (1 - r) * 0.9 + 1, (c - 1.5) * 0.9),
+                        color: COLOR_FREE_A,
+                        info: `Matrix A [${r}, ${c}]`
+                    };
+                    groupA.add(cube);
+                    blocksA.push(cube);
+                }
+            }
+
+            for (let r = 0; r < 4; r++) {
+                for (let c = 0; c < 5; c++) {
+                    const cube = createCube(COLOR_CONTRACT);
+                    const origX = (c - 2) * 1.1 + 10;
+                    const origY = (1.5 - r) * 1.1 + 2;
+                    cube.position.set(origX, origY, 0);
+
+                    cube.userData = {
+                        origPos: new THREE.Vector3(origX, origY, 0),
+                        tiledPos: new THREE.Vector3((c - 2) * 1.0 + 8, (1.5 - r) * 1.0 + 2, 0),
+                        l1Pos: new THREE.Vector3((c - 2) * 1.0 + 9, -3.5, (1.5 - r) * 1.0),
+                        simdPos: new THREE.Vector3((c - 2) * 0.9, (1.5 - r) * 0.9 + 1, 0),
+                        color: COLOR_CONTRACT,
+                        info: `Matrix B [${r}, ${c}]`
+                    };
+                    groupB.add(cube);
+                    blocksB.push(cube);
+                }
+            }
+
+            for (let r = 0; r < 3; r++) {
+                for (let c = 0; c < 5; c++) {
+                    const cube = createCube(COLOR_OUTPUT, 0.0);
+                    const finalX = (c - 2) * 1.1;
+                    const finalY = (1 - r) * 1.1 + 1;
+                    cube.position.set(finalX, finalY, 0);
+
+                    cube.userData = {
+                        flatPos: new THREE.Vector3(finalX, finalY, 0),
+                        finalPos: new THREE.Vector3(finalX, finalY, 0),
+                        info: `Output C [${r}, ${c}]`
+                    };
+                    groupC.add(cube);
+                    blocksC.push(cube);
+                }
+            }
+
+        } else if (exampleKey === "3dx3d") {
+            for (let i0 = 0; i0 < 2; i0++) {
+                for (let i1 = 0; i1 < 3; i1++) {
+                    for (let k = 0; k < 4; k++) {
+                        const cube = createCube(COLOR_FREE_A);
+                        const posX = (i0 - 0.5) * 1.2 - 13;
+                        const posY = (i1 - 1) * 1.2 + 2;
+                        const posZ = (k - 1.5) * 1.2;
+                        cube.position.set(posX, posY, posZ);
+
+                        const m_idx = i0 * 3 + i1;
+                        cube.userData = {
+                            origPos: new THREE.Vector3(posX, posY, posZ),
+                            tiledPos: new THREE.Vector3((m_idx - 2.5) * 0.95 - 11, (k - 1.5) * 0.95 + 2, 0),
+                            l1Pos: new THREE.Vector3((k - 1.5) * 1.0 - 8, -3.5, (m_idx - 2.5) * 0.7),
+                            simdPos: new THREE.Vector3(-4, (1.5 - k) * 0.95 + 2, 0),
+                            color: COLOR_FREE_A,
+                            info: `Tensor A [${i0}, ${i1}, ${k}] (m=${m_idx}, k=${k})`
+                        };
+                        groupA.add(cube);
+                        blocksA.push(cube);
+                    }
+                }
+            }
+
+            for (let k = 0; k < 4; k++) {
+                for (let j0 = 0; j0 < 5; j0++) {
+                    for (let j1 = 0; j1 < 2; j1++) {
+                        const color = (k % 2 === 0) ? COLOR_CONTRACT : COLOR_FREE_B;
+                        const cube = createCube(color);
+                        const posX = (j0 - 2) * 1.2 + 11;
+                        const posY = (k - 1.5) * 1.2 + 2;
+                        const posZ = (j1 - 0.5) * 1.2;
+                        cube.position.set(posX, posY, posZ);
+
+                        const n_idx = j0 * 2 + j1;
+                        cube.userData = {
+                            origPos: new THREE.Vector3(posX, posY, posZ),
+                            tiledPos: new THREE.Vector3((n_idx - 4.5) * 0.95 + 7, (k - 1.5) * 0.95 + 2, 0),
+                            l1Pos: new THREE.Vector3((n_idx - 4.5) * 0.95 + 9, -3.5, (1.5 - k) * 1.0),
+                            simdPos: new THREE.Vector3((n_idx - 4.5) * 0.95, 2, 0),
+                            color: color,
+                            info: `Tensor B [${k}, ${j0}, ${j1}] (k=${k}, n=${n_idx})`
+                        };
+                        groupB.add(cube);
+                        blocksB.push(cube);
+                    }
+                }
+            }
+
+            for (let i0 = 0; i0 < 2; i0++) {
+                for (let i1 = 0; i1 < 3; i1++) {
+                    for (let j0 = 0; j0 < 5; j0++) {
+                        for (let j1 = 0; j1 < 2; j1++) {
+                            const cube = createCube(COLOR_OUTPUT, 0.0);
+                            const m_idx = i0 * 3 + i1;
+                            const n_idx = j0 * 2 + j1;
+
+                            const flatX = (n_idx - 4.5) * 0.95;
+                            const flatY = (2.5 - m_idx) * 0.95 + 1;
+
+                            const tensorX = (i0 - 0.5) * 4.0 + (j0 - 2) * 0.9;
+                            const tensorY = (i1 - 1) * 2.2 + (j1 - 0.5) * 0.9 + 1;
+
+                            cube.position.set(flatX, flatY, 0);
+
+                            cube.userData = {
+                                flatPos: new THREE.Vector3(flatX, flatY, 0),
+                                finalPos: new THREE.Vector3(tensorX, tensorY, 0),
+                                info: `Result C [${i0}, ${i1}, ${j0}, ${j1}] (m=${m_idx}, n=${n_idx})`
+                            };
+                            groupC.add(cube);
+                            blocksC.push(cube);
+                        }
+                    }
+                }
+            }
+        }
+
+        updateStage(currentStage);
+    }
+
+    // --- STAGE ANIMATION LOGIC ---
+    function updateStage(stageIndex) {
+        currentStage = stageIndex;
+        const ex = EXAMPLES[currentExampleKey];
+        const stageInfo = ex.stages[stageIndex];
+
+        // UI Updates
+        document.getElementById('stage-badge').innerText = stageInfo.badge;
+        document.getElementById('stage-title').innerText = stageInfo.title;
+        document.getElementById('stage-desc').innerText = stageInfo.desc;
+        document.getElementById('stage-formula').innerText = stageInfo.formula;
+
+        document.getElementById('btn-prev').disabled = (stageIndex === 0);
+        document.getElementById('btn-next').disabled = (stageIndex === ex.stages.length - 1);
+
+        document.querySelectorAll('.dot').forEach((dot, idx) => {
+            dot.classList.toggle('active', idx === stageIndex);
+        });
+
+        // SIMD Live Inspector Updates
+        const cardBroadcast = document.getElementById('card-broadcast');
+        const cardLoad = document.getElementById('card-load');
+        const cardFma = document.getElementById('card-fma');
+
+        if (stageIndex === 3) {
+            cardBroadcast.style.borderColor = 'var(--accent-freeA)';
+            cardLoad.style.borderColor = 'var(--accent-l2)';
+            cardFma.style.borderColor = 'var(--accent-output)';
+        } else {
+            cardBroadcast.style.borderColor = '';
+            cardLoad.style.borderColor = '';
+            cardFma.style.borderColor = '';
+        }
+
+        TWEEN.removeAll();
+        const duration = 1000;
+
+        if (stageIndex === 0) {
+            // Stage 1: Initial Tensors
+            blocksA.forEach(b => {
+                b.material.color.setHex(b.userData.color);
+                b.material.opacity = 0.85;
+                new TWEEN.Tween(b.position).to(b.userData.origPos, duration).easing(TWEEN.Easing.Cubic.Out).start();
+            });
+            blocksB.forEach(b => {
+                b.material.color.setHex(b.userData.color);
+                b.material.opacity = 0.85;
+                new TWEEN.Tween(b.position).to(b.userData.origPos, duration).easing(TWEEN.Easing.Cubic.Out).start();
+            });
+            blocksC.forEach(b => {
+                new TWEEN.Tween(b.material).to({opacity: 0.0}, duration).start();
+            });
+            new TWEEN.Tween(camera.position).to({x: 0, y: 20, z: 42}, duration).start();
+
+        } else if (stageIndex === 1) {
+            // Stage 2: Cache-Blocked Partitioning
+            blocksA.forEach(b => {
+                b.material.color.setHex(COLOR_FREE_A);
+                b.material.opacity = 0.85;
+                new TWEEN.Tween(b.position).to(b.userData.tiledPos, duration).easing(TWEEN.Easing.Cubic.Out).start();
+            });
+            blocksB.forEach(b => {
+                b.material.color.setHex(COLOR_CONTRACT);
+                b.material.opacity = 0.85;
+                new TWEEN.Tween(b.position).to(b.userData.tiledPos, duration).easing(TWEEN.Easing.Cubic.Out).start();
+            });
+            blocksC.forEach(b => {
+                new TWEEN.Tween(b.material).to({opacity: 0.0}, duration).start();
+            });
+            new TWEEN.Tween(camera.position).to({x: 0, y: 15, z: 36}, duration).start();
+
+        } else if (stageIndex === 2) {
+            // Stage 3: Ingestion into L1 Data Cache & L2 Cache Panel
+            blocksA.forEach(b => {
+                b.material.color.setHex(COLOR_L1); // Glowing Cyan in L1 Cache
+                b.material.opacity = 0.95;
+                new TWEEN.Tween(b.position).to(b.userData.l1Pos, duration).easing(TWEEN.Easing.Cubic.Out).start();
+            });
+            blocksB.forEach(b => {
+                b.material.color.setHex(COLOR_L2); // Glowing Amber in L2 Cache Tray
+                b.material.opacity = 0.95;
+                new TWEEN.Tween(b.position).to(b.userData.l1Pos, duration).easing(TWEEN.Easing.Cubic.Out).start();
+            });
+            blocksC.forEach(b => {
+                new TWEEN.Tween(b.material).to({opacity: 0.0}, duration).start();
+            });
+            new TWEEN.Tween(camera.position).to({x: 0, y: 10, z: 30}, duration).start();
+
+        } else if (stageIndex === 3) {
+            // Stage 4: SIMD FMA Vector Micro-Kernel
+            blocksA.forEach(b => {
+                b.material.color.setHex(COLOR_L1);
+                b.material.opacity = 0.9;
+                new TWEEN.Tween(b.position).to(b.userData.simdPos, duration).easing(TWEEN.Easing.Cubic.Out).start();
+            });
+            blocksB.forEach(b => {
+                b.material.color.setHex(COLOR_L1);
+                b.material.opacity = 0.9;
+                new TWEEN.Tween(b.position).to(b.userData.simdPos, duration).easing(TWEEN.Easing.Cubic.Out).start();
+            });
+            blocksC.forEach(b => {
+                b.material.color.setHex(COLOR_OUTPUT);
+                new TWEEN.Tween(b.position).to(b.userData.flatPos, duration).easing(TWEEN.Easing.Cubic.Out).start();
+                new TWEEN.Tween(b.material).to({opacity: 0.8}, duration).start();
+            });
+            new TWEEN.Tween(camera.position).to({x: 0, y: 8, z: 28}, duration).start();
+
+        } else if (stageIndex === 4) {
+            // Stage 5: Final Result Output Assembly
+            blocksA.forEach(b => {
+                new TWEEN.Tween(b.material).to({opacity: 0.15}, duration).start();
+            });
+            blocksB.forEach(b => {
+                new TWEEN.Tween(b.material).to({opacity: 0.15}, duration).start();
+            });
+            blocksC.forEach(b => {
+                b.material.color.setHex(COLOR_OUTPUT);
+                new TWEEN.Tween(b.position).to(b.userData.finalPos, duration).easing(TWEEN.Easing.Cubic.Out).start();
+                new TWEEN.Tween(b.material).to({opacity: 0.95}, duration).start();
+            });
+            new TWEEN.Tween(camera.position).to({x: 0, y: 16, z: 36}, duration).start();
+        }
+    }
+
+    // --- EVENT LISTENERS ---
+    document.querySelectorAll('.pill-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            document.querySelectorAll('.pill-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            currentExampleKey = btn.dataset.example;
+            currentStage = 0;
+            buildExample(currentExampleKey);
+        });
+    });
+
+    document.getElementById('btn-next').addEventListener('click', () => {
+        const ex = EXAMPLES[currentExampleKey];
+        if (currentStage < ex.stages.length - 1) updateStage(currentStage + 1);
+    });
+
+    document.getElementById('btn-prev').addEventListener('click', () => {
+        if (currentStage > 0) updateStage(currentStage - 1);
+    });
+
+    document.querySelectorAll('.dot').forEach(dot => {
+        dot.addEventListener('click', (e) => {
+            const step = parseInt(e.target.dataset.step);
+            updateStage(step);
+        });
+    });
+
+    document.getElementById('btn-reset').addEventListener('click', () => {
+        controls.reset();
+        camera.position.set(0, 20, 42);
+    });
+
+    const playBtn = document.getElementById('btn-play');
+    playBtn.addEventListener('click', () => {
+        isPlaying = !isPlaying;
+        if (isPlaying) {
+            playBtn.querySelector('span').innerText = 'Pause';
+            playBtn.classList.remove('btn-primary');
+            playBtn.style.background = '#e11d48';
+            runAutoPlay();
+        } else {
+            playBtn.querySelector('span').innerText = 'Play';
+            playBtn.classList.add('btn-primary');
+            playBtn.style.background = '';
+            clearTimeout(playTimer);
+        }
+    });
+
+    function runAutoPlay() {
+        if (!isPlaying) return;
+        const ex = EXAMPLES[currentExampleKey];
+        let nextStage = (currentStage + 1) % ex.stages.length;
+        updateStage(nextStage);
+        playTimer = setTimeout(runAutoPlay, 3500);
+    }
+
+    // --- TOOLTIP RAYCASTING ---
+    const raycaster = new THREE.Raycaster();
+    const mouse = new THREE.Vector2();
+    const tooltip = document.getElementById('tooltip');
+
+    window.addEventListener('mousemove', (e) => {
+        mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+        mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+
+        raycaster.setFromCamera(mouse, camera);
+        const intersects = raycaster.intersectObjects([...blocksA, ...blocksB, ...blocksC]);
+
+        if (intersects.length > 0 && intersects[0].object.userData && intersects[0].object.userData.info) {
+            tooltip.style.display = 'block';
+            tooltip.style.left = (e.clientX + 14) + 'px';
+            tooltip.style.top = (e.clientY + 14) + 'px';
+            tooltip.innerText = intersects[0].object.userData.info;
+        } else {
+            tooltip.style.display = 'none';
+        }
+    });
+
+    window.addEventListener('resize', () => {
+        camera.aspect = container.clientWidth / container.clientHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(container.clientWidth, container.clientHeight);
+    });
+
+    // Initialize with large_tiled example (>64x64)
+    buildExample("large_tiled");
+
+    // --- RENDER LOOP ---
+    function animate(time) {
+        requestAnimationFrame(animate);
+        TWEEN.update(time);
+        controls.update();
+
+        groupA.rotation.y = Math.sin(time * 0.0003) * 0.035;
+        groupB.rotation.y = Math.cos(time * 0.0003) * 0.035;
+        groupC.rotation.y = Math.sin(time * 0.0003) * 0.035;
+
+        renderer.render(scene, camera);
+    }
+
+    animate(0);
+</script>
+
+</body>
+</html>

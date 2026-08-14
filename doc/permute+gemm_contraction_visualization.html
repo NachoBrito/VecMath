@@ -1,0 +1,777 @@
+<!--
+  ~    Copyright 2025 Nacho Brito
+  ~
+  ~    Licensed under the Apache License, Version 2.0 (the "License");
+  ~    you may not use this file except in compliance with the License.
+  ~    You may obtain a copy of the License at
+  ~
+  ~        http://www.apache.org/licenses/LICENSE-2.0
+  ~
+  ~    Unless required by applicable law or agreed to in writing, software
+  ~    distributed under the License is distributed on an "AS IS" BASIS,
+  ~    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  ~    See the License for the specific language governing permissions and
+  ~    limitations under the License.
+  -->
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tensor Contraction: Permute + GEMM + Reshape 3D Visualizer</title>
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --panel-bg: rgba(30, 41, 59, 0.85);
+            --panel-border: #334155;
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --accent-freeA: #38bdf8;
+            --accent-freeB: #f43f5e;
+            --accent-contract: #10b981;
+            --accent-output: #a855f7;
+            --primary: #6366f1;
+            --primary-hover: #4f46e5;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            overflow: hidden;
+            height: 100vh;
+            width: 100vw;
+            display: flex;
+        }
+
+        #canvas-container {
+            flex: 1;
+            height: 100%;
+            position: relative;
+        }
+
+        /* UI Overlay Layout */
+        #ui-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+
+        .interactive {
+            pointer-events: auto;
+        }
+
+        /* Header / Stage Banner */
+        .header-panel {
+            background: var(--panel-bg);
+            backdrop-filter: blur(8px);
+            border: 1px solid var(--panel-border);
+            border-radius: 12px;
+            padding: 16px 24px;
+            max-width: 650px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);
+        }
+
+        .stage-badge {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 20px;
+            background: var(--primary);
+            color: white;
+            font-size: 0.75rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-bottom: 8px;
+        }
+
+        .stage-title {
+            font-size: 1.25rem;
+            font-weight: 700;
+            margin-bottom: 4px;
+            color: #fff;
+        }
+
+        .stage-description {
+            font-size: 0.9rem;
+            color: var(--text-muted);
+            line-height: 1.4;
+        }
+
+        /* Legend Panel */
+        .legend-panel {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: var(--panel-bg);
+            backdrop-filter: blur(8px);
+            border: 1px solid var(--panel-border);
+            border-radius: 12px;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            font-size: 0.85rem;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .color-box {
+            width: 14px;
+            height: 14px;
+            border-radius: 3px;
+        }
+
+        /* Control Panel */
+        .control-panel {
+            background: var(--panel-bg);
+            backdrop-filter: blur(8px);
+            border: 1px solid var(--panel-border);
+            border-radius: 12px;
+            padding: 16px 24px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 20px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);
+            margin: 0 auto;
+            width: 100%;
+            max-width: 850px;
+        }
+
+        .nav-buttons {
+            display: flex;
+            gap: 10px;
+        }
+
+        .btn {
+            background: #334155;
+            color: white;
+            border: none;
+            padding: 10px 18px;
+            border-radius: 8px;
+            font-weight: 600;
+            font-size: 0.9rem;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .btn:hover:not(:disabled) {
+            background: #475569;
+            transform: translateY(-1px);
+        }
+
+        .btn-primary {
+            background: var(--primary);
+        }
+
+        .btn-primary:hover:not(:disabled) {
+            background: var(--primary-hover);
+        }
+
+        .btn:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+
+        .step-indicators {
+            display: flex;
+            gap: 8px;
+        }
+
+        .dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #334155;
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+
+        .dot.active {
+            background: var(--primary);
+            transform: scale(1.3);
+        }
+
+        /* Math formula overlay */
+        .formula-container {
+            margin-top: 8px;
+            padding: 6px 12px;
+            background: rgba(15, 23, 42, 0.6);
+            border-radius: 6px;
+            font-family: monospace;
+            font-size: 0.85rem;
+            color: #e2e8f0;
+        }
+
+        /* Tooltip */
+        #tooltip {
+            position: absolute;
+            display: none;
+            background: rgba(15, 23, 42, 0.9);
+            border: 1px solid #475569;
+            padding: 8px 12px;
+            border-radius: 6px;
+            font-size: 0.8rem;
+            font-family: monospace;
+            pointer-events: none;
+            z-index: 100;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+        }
+    </style>
+
+    <!-- Three.js & OrbitControls from CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tween.js/18.6.4/tween.umd.js"></script>
+</head>
+<body>
+
+<div id="canvas-container"></div>
+
+<div id="ui-overlay">
+    <!-- Top Info Panel -->
+    <div class="header-panel interactive">
+        <span class="stage-badge" id="stage-badge">Stage 1 / 5</span>
+        <h2 class="stage-title" id="stage-title">Original Tensors in 3D Space</h2>
+        <p class="stage-description" id="stage-desc">
+            Tensor A has shape [2, 3, 4] and Tensor B has shape [4, 5, 2]. We wish to contract the shared dimensions
+            (green).
+        </p>
+        <div class="formula-container" id="formula-box">
+            Operation: C[i, j] = Σ_k A[i, k] * B[k, j]
+        </div>
+    </div>
+
+    <!-- Right Legend Panel -->
+    <div class="legend-panel interactive">
+        <strong style="margin-bottom: 4px; color: #fff;">Dimension Types</strong>
+        <div class="legend-item">
+            <div class="color-box" style="background: var(--accent-freeA);"></div>
+            <span>Free Axis A (i)</span>
+        </div>
+        <div class="legend-item">
+            <div class="color-box" style="background: var(--accent-freeB);"></div>
+            <span>Free Axis B (j)</span>
+        </div>
+        <div class="legend-item">
+            <div class="color-box" style="background: var(--accent-contract);"></div>
+            <span>Contracted Axes (k)</span>
+        </div>
+        <div class="legend-item">
+            <div class="color-box" style="background: var(--accent-output);"></div>
+            <span>Result Tensor C</span>
+        </div>
+    </div>
+
+    <!-- Bottom Control Panel -->
+    <div class="control-panel interactive">
+        <div class="nav-buttons">
+            <button class="btn" id="btn-prev" disabled>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M19 12H5M12 19l-7-7 7-7"/>
+                </svg>
+                Previous
+            </button>
+            <button class="btn btn-primary" id="btn-next">
+                Next
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M5 12h14M12 5l7 7-7 7"/>
+                </svg>
+            </button>
+        </div>
+
+        <div class="step-indicators" id="step-dots">
+            <div class="dot active" data-step="0"></div>
+            <div class="dot" data-step="1"></div>
+            <div class="dot" data-step="2"></div>
+            <div class="dot" data-step="3"></div>
+            <div class="dot" data-step="4"></div>
+        </div>
+
+        <button class="btn" id="btn-reset">Reset View</button>
+    </div>
+</div>
+
+<div id="tooltip"></div>
+
+<script>
+    // --- CONSTANTS & CONFIGURATION ---
+    const COLOR_FREE_A = 0x38bdf8;   // Light Blue
+    const COLOR_FREE_B = 0xf43f5e;   // Rose/Red
+    const COLOR_CONTRACT = 0x10b981; // Emerald Green
+    const COLOR_OUTPUT = 0xa855f7;   // Purple
+
+    const STAGES = [
+        {
+            badge: "Stage 1 / 5: Initial Tensors",
+            title: "Original N-Dimensional Tensors",
+            desc: "Tensor A shape [2, 3, 4] and Tensor B shape [4, 5, 2]. Contracted dimensions (green) are currently scattered and not aligned for contiguous memory reads.",
+            formula: "Target: Contract shared green dimensions (K = 4) to produce output C"
+        },
+        {
+            badge: "Stage 2 / 5: Permute & Reorder",
+            title: "Permuting Axes (Memory Restructuring)",
+            desc: "Axes are permuted so contracted dimensions are moved to the END for Tensor A and to the FRONT for Tensor B. Now memory layout aligns along contracted indices.",
+            formula: "Permute A: [Free_A..., Contract...] | Permute B: [Contract..., Free_B...]"
+        },
+        {
+            badge: "Stage 3 / 5: Reshape / Flatten",
+            title: "Flattening to 2D Matrices (A' and B')",
+            desc: "Free dimensions are collapsed into a single row dimension (M=6) or column dimension (N=10). The tensor contraction is now reduced to standard 2D Matrix Multiplication!",
+            formula: "Matrix A' [6 × 4]  ×  Matrix B' [4 × 10]  -->  Matrix C' [6 × 10]"
+        },
+        {
+            badge: "Stage 4 / 5: GEMM Execution",
+            title: "Unit-Stride SIMD Matrix Multiply (GEMM)",
+            desc: "Fast GEMM computes C'[i, j] = Σ A'[i, k] * B'[k, j]. Result is a 2D matrix C' of shape (M=6, N=10) stored in flat contiguous memory.",
+            formula: "C'[i, j] = dot_product(A'[i, :], B'[:, j])  ==>  Flat 2D Result Buffer C'"
+        },
+        {
+            badge: "Stage 5 / 5: Output Tensor Reshape",
+            title: "Reshaping 2D C' to N-Dimensional Tensor C",
+            desc: "Without moving memory, 2D index (m, n) of flat matrix C' is unflattened into multi-dimensional free axes: Free(A) [2, 3] and Free(B) [5, 2], rebuilding the final output tensor shape [2, 3, 5, 2]!",
+            formula: "Reshape: C' (6 × 10)  ==>  Tensor C (Shape: [2, 3, 5, 2] = 60 elements)"
+        }
+    ];
+
+    let currentStage = 0;
+
+    // --- THREE.JS SETUP ---
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0f172a);
+
+    const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 1000);
+    camera.position.set(0, 15, 35);
+
+    const renderer = new THREE.WebGLRenderer({antialias: true});
+    renderer.setSize(container.clientWidth, container.clientHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    container.appendChild(renderer.domElement);
+
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.05;
+    controls.maxPolarAngle = Math.PI / 2 + 0.1;
+
+    // --- LIGHTING ---
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+    scene.add(ambientLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+    dirLight.position.set(20, 40, 20);
+    dirLight.castShadow = true;
+    scene.add(dirLight);
+
+    const pointLight = new THREE.PointLight(0x6366f1, 1, 50);
+    pointLight.position.set(-10, 10, -10);
+    scene.add(pointLight);
+
+    // Grid Floor
+    const gridHelper = new THREE.GridHelper(60, 60, 0x334155, 0x1e293b);
+    gridHelper.position.y = -8;
+    scene.add(gridHelper);
+
+    // --- TENSOR DATA STRUCTURES & CREATION ---
+    const blocksA = [];
+    const blocksB = [];
+    const blocksC = [];
+    const groupA = new THREE.Group();
+    const groupB = new THREE.Group();
+    const groupC = new THREE.Group();
+    scene.add(groupA);
+    scene.add(groupB);
+    scene.add(groupC);
+
+    const boxGeo = new THREE.BoxGeometry(0.85, 0.85, 0.85);
+
+    function createCube(color, opacity = 0.85) {
+        const mat = new THREE.MeshStandardMaterial({
+            color: color,
+            roughness: 0.2,
+            metalness: 0.1,
+            transparent: true,
+            opacity: opacity,
+        });
+        const mesh = new THREE.Mesh(boxGeo, mat);
+
+        const edges = new THREE.EdgesGeometry(boxGeo);
+        const lineMat = new THREE.LineBasicMaterial({color: 0xffffff, transparent: true, opacity: 0.3});
+        const wireframe = new THREE.LineSegments(edges, lineMat);
+        mesh.add(wireframe);
+
+        return mesh;
+    }
+
+    // Build Tensor A: Shape [2, 3, 4] -> 24 blocks
+    function buildTensorA() {
+        for (let i0 = 0; i0 < 2; i0++) {
+            for (let i1 = 0; i1 < 3; i1++) {
+                for (let k = 0; k < 4; k++) {
+                    const color = (k === 0) ? COLOR_FREE_A : COLOR_CONTRACT;
+                    const cube = createCube(color);
+
+                    const posX = (i0 - 0.5) * 1.2 - 12;
+                    const posY = (i1 - 1) * 1.2 + 2;
+                    const posZ = (k - 1.5) * 1.2;
+
+                    cube.position.set(posX, posY, posZ);
+
+                    const m_idx = i0 * 3 + i1; // 0 to 5
+                    cube.userData = {
+                        origPos: new THREE.Vector3(posX, posY, posZ),
+                        permPos: new THREE.Vector3((m_idx - 2.5) * 1.0 - 8, (k - 1.5) * 1.0 + 2, 0),
+                        matrixPos: new THREE.Vector3((m_idx - 2.5) * 0.95 - 7, (1.5 - k) * 0.95, 0),
+                        type: 'A',
+                        m: m_idx,
+                        k: k
+                    };
+
+                    groupA.add(cube);
+                    blocksA.push(cube);
+                }
+            }
+        }
+    }
+
+    // Build Tensor B: Shape [4, 5, 2] -> 40 blocks
+    function buildTensorB() {
+        for (let k = 0; k < 4; k++) {
+            for (let j0 = 0; j0 < 5; j0++) {
+                for (let j1 = 0; j1 < 2; j1++) {
+                    const color = (k === 0) ? COLOR_FREE_B : COLOR_CONTRACT;
+                    const cube = createCube(color);
+
+                    const posX = (j0 - 2) * 1.2 + 8;
+                    const posY = (j1 - 0.5) * 1.2 + 2;
+                    const posZ = (k - 1.5) * 1.2;
+
+                    cube.position.set(posX, posY, posZ);
+
+                    const n_idx = j0 * 2 + j1; // 0 to 9
+                    cube.userData = {
+                        origPos: new THREE.Vector3(posX, posY, posZ),
+                        permPos: new THREE.Vector3((k - 1.5) * 1.0 + 6, (n_idx - 4.5) * 0.9 + 2, 0),
+                        matrixPos: new THREE.Vector3((k - 1.5) * 0.95 + 4, (4.5 - n_idx) * 0.95, 0),
+                        type: 'B',
+                        n: n_idx,
+                        k: k
+                    };
+
+                    groupB.add(cube);
+                    blocksB.push(cube);
+                }
+            }
+        }
+    }
+
+    // Build Output Matrix C: [M=6, N=10] -> 60 blocks
+    // Stage 4: Flat 2D Matrix (6 x 10)
+    // Stage 5: Reshaped ND Tensor [2, 3, 5, 2]
+    function buildTensorC() {
+        for (let m = 0; m < 6; m++) {
+            for (let n = 0; n < 10; n++) {
+                const cube = createCube(COLOR_OUTPUT, 0.0);
+
+                // Flat 2D Matrix Position (Stage 4)
+                const posX2D = (n - 4.5) * 0.95;
+                const posY2D = (2.5 - m) * 0.95 - 5;
+                const posZ2D = 0;
+
+                // Unflatten m -> (i0, i1) [shape 2, 3]
+                const i0 = Math.floor(m / 3);
+                const i1 = m % 3;
+
+                // Unflatten n -> (j0, j1) [shape 5, 2]
+                const j0 = Math.floor(n / 2);
+                const j1 = n % 2;
+
+                // 4D shape mapped into 3D grid layout [i0, i1, j0] with j1 offset along Z
+                const posX4D = (j0 - 2) * 1.4;
+                const posY4D = (i1 - 1) * 1.3 + (i0 - 0.5) * 4.2;
+                const posZ4D = (j1 - 0.5) * 1.4;
+
+                cube.position.set(posX2D, posY2D, posZ2D);
+                cube.scale.set(0.01, 0.01, 0.01);
+
+                cube.userData = {
+                    pos2D: new THREE.Vector3(posX2D, posY2D, posZ2D),
+                    pos4D: new THREE.Vector3(posX4D, posY4D, posZ4D),
+                    m: m,
+                    n: n,
+                    i0: i0, i1: i1, j0: j0, j1: j1
+                };
+
+                groupC.add(cube);
+                blocksC.push(cube);
+            }
+        }
+    }
+
+    buildTensorA();
+    buildTensorB();
+    buildTensorC();
+
+    // --- ANIMATION STAGE TRANSITIONS ---
+    function updateStage(stageIndex) {
+        currentStage = stageIndex;
+
+        const info = STAGES[stageIndex];
+        document.getElementById('stage-badge').innerText = info.badge;
+        document.getElementById('stage-title').innerText = info.title;
+        document.getElementById('stage-desc').innerText = info.desc;
+        document.getElementById('formula-box').innerText = info.formula;
+
+        document.getElementById('btn-prev').disabled = (stageIndex === 0);
+        document.getElementById('btn-next').disabled = (stageIndex === STAGES.length - 1);
+
+        document.querySelectorAll('.dot').forEach((dot, idx) => {
+            dot.classList.toggle('active', idx === stageIndex);
+        });
+
+        TWEEN.removeAll();
+        const duration = 1200;
+
+        if (stageIndex === 0) {
+            // Return A & B to original positions, hide C
+            animateBlocks(blocksA, b => b.userData.origPos, duration);
+            animateBlocks(blocksB, b => b.userData.origPos, duration);
+            fadeBlockOpacity(blocksA, 0.85, duration);
+            fadeBlockOpacity(blocksB, 0.85, duration);
+            hideOutputC(duration);
+
+            moveCamera(0, 10, 35, 0, 0, 0, duration);
+        } else if (stageIndex === 1) {
+            // Permute axes
+            animateBlocks(blocksA, b => b.userData.permPos, duration);
+            animateBlocks(blocksB, b => b.userData.permPos, duration);
+            fadeBlockOpacity(blocksA, 0.85, duration);
+            fadeBlockOpacity(blocksB, 0.85, duration);
+            hideOutputC(duration);
+
+            moveCamera(0, 5, 25, 0, 0, 0, duration);
+        } else if (stageIndex === 2) {
+            // Flatten to 2D
+            animateBlocks(blocksA, b => b.userData.matrixPos, duration);
+            animateBlocks(blocksB, b => b.userData.matrixPos, duration);
+            fadeBlockOpacity(blocksA, 0.85, duration);
+            fadeBlockOpacity(blocksB, 0.85, duration);
+            hideOutputC(duration);
+
+            moveCamera(0, 0, 22, 0, 0, 0, duration);
+        } else if (stageIndex === 3) {
+            // GEMM Execution (Show Flat 2D Matrix C')
+            animateBlocks(blocksA, b => new THREE.Vector3(b.userData.matrixPos.x - 4, b.userData.matrixPos.y + 4, 0), duration);
+            animateBlocks(blocksB, b => new THREE.Vector3(b.userData.matrixPos.x + 4, b.userData.matrixPos.y + 4, 0), duration);
+            fadeBlockOpacity(blocksA, 0.4, duration); // De-emphasize A & B
+            fadeBlockOpacity(blocksB, 0.4, duration);
+
+            showOutputC2D(duration);
+
+            moveCamera(0, -1, 24, 0, -1, 0, duration);
+        } else if (stageIndex === 4) {
+            // Reshape C' to ND Tensor C
+            // Hide input tensors A and B to focus entirely on C
+            fadeBlockOpacity(blocksA, 0.1, duration);
+            fadeBlockOpacity(blocksB, 0.1, duration);
+
+            reshapeOutputCND(duration);
+
+            moveCamera(0, 0, 26, 0, 0, 0, duration);
+        }
+    }
+
+    function animateBlocks(blocks, targetPosFn, duration) {
+        blocks.forEach(block => {
+            const target = targetPosFn(block);
+            new TWEEN.Tween(block.position)
+                .to({x: target.x, y: target.y, z: target.z}, duration)
+                .easing(TWEEN.Easing.Cubic.InOut)
+                .start();
+        });
+    }
+
+    function fadeBlockOpacity(blocks, opacity, duration) {
+        blocks.forEach(block => {
+            new TWEEN.Tween(block.material)
+                .to({opacity: opacity}, duration)
+                .start();
+        });
+    }
+
+    function hideOutputC(duration) {
+        blocksC.forEach(block => {
+            new TWEEN.Tween(block.scale)
+                .to({x: 0.01, y: 0.01, z: 0.01}, duration / 2)
+                .start();
+            new TWEEN.Tween(block.material)
+                .to({opacity: 0.0}, duration / 2)
+                .start();
+        });
+    }
+
+    function showOutputC2D(duration) {
+        blocksC.forEach((block) => {
+            const target = block.userData.pos2D;
+            new TWEEN.Tween(block.position)
+                .to({x: target.x, y: target.y, z: target.z}, duration)
+                .easing(TWEEN.Easing.Cubic.InOut)
+                .start();
+
+            new TWEEN.Tween(block.scale)
+                .to({x: 1, y: 1, z: 1}, duration)
+                .easing(TWEEN.Easing.Back.Out)
+                .start();
+
+            new TWEEN.Tween(block.material)
+                .to({opacity: 0.9}, duration)
+                .start();
+        });
+    }
+
+    function reshapeOutputCND(duration) {
+        blocksC.forEach((block) => {
+            const target = block.userData.pos4D;
+            new TWEEN.Tween(block.position)
+                .to({x: target.x, y: target.y, z: target.z}, duration)
+                .easing(TWEEN.Easing.Back.Out)
+                .delay(block.userData.m * 40 + block.userData.n * 20) // Staggered fold animation
+                .start();
+
+            new TWEEN.Tween(block.scale)
+                .to({x: 1, y: 1, z: 1}, duration)
+                .start();
+
+            new TWEEN.Tween(block.material)
+                .to({opacity: 0.95}, duration)
+                .start();
+        });
+    }
+
+    function moveCamera(px, py, pz, tx, ty, tz, duration) {
+        new TWEEN.Tween(camera.position)
+            .to({x: px, y: py, z: pz}, duration)
+            .easing(TWEEN.Easing.Cubic.InOut)
+            .start();
+
+        new TWEEN.Tween(controls.target)
+            .to({x: tx, y: ty, z: tz}, duration)
+            .easing(TWEEN.Easing.Cubic.InOut)
+            .start();
+    }
+
+    // --- INTERACTION / RAYCASTING TOOLTIP ---
+    const raycaster = new THREE.Raycaster();
+    const mouse = new THREE.Vector2();
+    const tooltip = document.getElementById('tooltip');
+
+    window.addEventListener('mousemove', (e) => {
+        mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+        mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+
+        tooltip.style.left = (e.clientX + 12) + 'px';
+        tooltip.style.top = (e.clientY + 12) + 'px';
+
+        raycaster.setFromCamera(mouse, camera);
+        const intersects = raycaster.intersectObjects([...blocksA, ...blocksB, ...blocksC]);
+
+        if (intersects.length > 0) {
+            const obj = intersects[0].object;
+            const data = obj.userData;
+            if (data.type === 'A') {
+                tooltip.innerHTML = `<strong>Tensor A Element</strong><br/>Row M: ${data.m}<br/>Contract K: ${data.k}`;
+                tooltip.style.display = 'block';
+            } else if (data.type === 'B') {
+                tooltip.innerHTML = `<strong>Tensor B Element</strong><br/>Contract K: ${data.k}<br/>Col N: ${data.n}`;
+                tooltip.style.display = 'block';
+            } else if (data.m !== undefined) {
+                if (currentStage === 4) {
+                    tooltip.innerHTML = `<strong>Reshaped Output Tensor C</strong><br/>Index: [${data.i0}, ${data.i1}, ${data.j0}, ${data.j1}]<br/>Flat Offset: ${data.m * 10 + data.n}`;
+                } else {
+                    tooltip.innerHTML = `<strong>2D Matrix C' Element</strong><br/>C'[${data.m}, ${data.n}] = Σ A'[${data.m}, k] * B'[k, ${data.n}]`;
+                }
+                tooltip.style.display = 'block';
+            }
+        } else {
+            tooltip.style.display = 'none';
+        }
+    });
+
+    // --- UI EVENT LISTENERS ---
+    document.getElementById('btn-next').addEventListener('click', () => {
+        if (currentStage < STAGES.length - 1) updateStage(currentStage + 1);
+    });
+
+    document.getElementById('btn-prev').addEventListener('click', () => {
+        if (currentStage > 0) updateStage(currentStage - 1);
+    });
+
+    document.getElementById('btn-reset').addEventListener('click', () => {
+        moveCamera(0, 15, 35, 0, 0, 0, 800);
+    });
+
+    document.querySelectorAll('.dot').forEach(dot => {
+        dot.addEventListener('click', (e) => {
+            const step = parseInt(e.target.getAttribute('data-step'));
+            updateStage(step);
+        });
+    });
+
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // --- RENDER LOOP ---
+    function animate(time) {
+        requestAnimationFrame(animate);
+        TWEEN.update();
+        controls.update();
+
+        // Gentle idling motion for stage 0 and stage 4
+        if (currentStage === 0) {
+            groupA.rotation.y = Math.sin(time * 0.0005) * 0.1;
+            groupB.rotation.y = Math.cos(time * 0.0005) * 0.1;
+        } else if (currentStage === 4) {
+            groupC.rotation.y = Math.sin(time * 0.0003) * 0.2;
+        } else {
+            groupA.rotation.y = 0;
+            groupB.rotation.y = 0;
+            groupC.rotation.y = 0;
+        }
+
+        renderer.render(scene, camera);
+    }
+
+    // Initialize First Stage
+    updateStage(0);
+    animate();
+</script>
+</body>
+</html>

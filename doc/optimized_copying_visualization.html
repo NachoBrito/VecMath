@@ -1,0 +1,1092 @@
+<!--
+  ~    Copyright 2025 Nacho Brito
+  ~
+  ~    Licensed under the Apache License, Version 2.0 (the "License");
+  ~    you may not use this file except in compliance with the License.
+  ~    You may obtain a copy of the License at
+  ~
+  ~        http://www.apache.org/licenses/LICENSE-2.0
+  ~
+  ~    Unless required by applicable law or agreed to in writing, software
+  ~    distributed under the License is distributed on an "AS IS" BASIS,
+  ~    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  ~    See the License for the specific language governing permissions and
+  ~    limitations under the License.
+  -->
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NDArray Parallel Copy Slicing Visualizer (copyFrom_Big)</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Inter:wght@300;400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap');
+
+        :root {
+            --bg-dark: #090d16;
+            --bg-card: #131b2e;
+            --bg-card-hover: #1c2742;
+            --border-color: rgba(255, 255, 255, 0.08);
+            --border-highlight: rgba(99, 102, 241, 0.4);
+
+            --primary: #6366f1;
+            --primary-glow: rgba(99, 102, 241, 0.35);
+            --accent-cyan: #06b6d4;
+            --accent-emerald: #10b981;
+            --accent-amber: #f59e0b;
+            --accent-rose: #f43f5e;
+            --accent-purple: #a855f7;
+
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --text-dim: #64748b;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background-color: var(--bg-dark);
+            color: var(--text-main);
+            font-family: 'Inter', sans-serif;
+            min-height: 100vh;
+            padding: 2rem;
+            display: flex;
+            flex-direction: column;
+            gap: 2rem;
+            background-image: radial-gradient(circle at 15% 15%, rgba(99, 102, 241, 0.08) 0%, transparent 40%),
+            radial-gradient(circle at 85% 85%, rgba(6, 182, 212, 0.08) 0%, transparent 40%);
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 1rem;
+            padding-bottom: 1.5rem;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .header-title h1 {
+            font-family: 'Outfit', sans-serif;
+            font-size: 2.2rem;
+            font-weight: 800;
+            background: linear-gradient(135deg, #a5b4fc 0%, #6366f1 50%, #38bdf8 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+
+        .header-title p {
+            color: var(--text-muted);
+            font-size: 0.95rem;
+            margin-top: 0.25rem;
+        }
+
+        .badge-method {
+            background: rgba(99, 102, 241, 0.15);
+            border: 1px solid rgba(99, 102, 241, 0.3);
+            color: #a5b4fc;
+            font-family: 'Fira Code', monospace;
+            padding: 0.35rem 0.75rem;
+            border-radius: 9999px;
+            font-size: 0.85rem;
+        }
+
+        /* Controls Section */
+        .controls-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 1.25rem 1.75rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 1.5rem;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+            backdrop-filter: blur(12px);
+        }
+
+        .control-group {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+
+        .btn {
+            background: #1e293b;
+            color: var(--text-main);
+            border: 1px solid var(--border-color);
+            padding: 0.6rem 1.2rem;
+            border-radius: 10px;
+            font-weight: 600;
+            font-size: 0.9rem;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .btn:hover:not(:disabled) {
+            background: var(--bg-card-hover);
+            border-color: var(--primary);
+            box-shadow: 0 0 12px var(--primary-glow);
+            transform: translateY(-1px);
+        }
+
+        .btn-primary {
+            background: var(--primary);
+            border-color: var(--primary);
+            color: #ffffff;
+        }
+
+        .btn-primary:hover:not(:disabled) {
+            background: #4f46e5;
+            box-shadow: 0 0 16px rgba(99, 102, 241, 0.5);
+        }
+
+        .btn:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+
+        select {
+            background: #1e293b;
+            color: var(--text-main);
+            border: 1px solid var(--border-color);
+            padding: 0.6rem 1rem;
+            border-radius: 10px;
+            font-size: 0.9rem;
+            font-family: inherit;
+            outline: none;
+            cursor: pointer;
+        }
+
+        select:focus {
+            border-color: var(--primary);
+        }
+
+        .speed-slider {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            color: var(--text-muted);
+            font-size: 0.85rem;
+            font-weight: 500;
+        }
+
+        input[type="range"] {
+            accent-color: var(--primary);
+            cursor: pointer;
+        }
+
+        /* Metric Cards */
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 1rem;
+        }
+
+        .metric-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 14px;
+            padding: 1.2rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.4rem;
+            transition: border-color 0.3s ease;
+        }
+
+        .metric-card:hover {
+            border-color: var(--border-highlight);
+        }
+
+        .metric-label {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            font-weight: 600;
+        }
+
+        .metric-value {
+            font-family: 'Fira Code', monospace;
+            font-size: 1.25rem;
+            font-weight: 600;
+            color: var(--text-main);
+        }
+
+        .metric-sub {
+            font-size: 0.8rem;
+            color: var(--text-dim);
+        }
+
+        /* Main Workspace Grid */
+        .workspace-grid {
+            display: grid;
+            grid-template-columns: 1fr 340px 1fr;
+            gap: 1.5rem;
+            align-items: start;
+        }
+
+        @media (max-width: 1200px) {
+            .workspace-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .panel-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 1.5rem;
+            display: flex;
+            flex-direction: column;
+            gap: 1.25rem;
+            min-height: 480px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
+        }
+
+        .panel-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 0.75rem;
+        }
+
+        .panel-header h2 {
+            font-family: 'Outfit', sans-serif;
+            font-size: 1.15rem;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        /* Memory Visualization Grid */
+        .memory-container {
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+        }
+
+        .memory-legend {
+            display: flex;
+            gap: 1rem;
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            flex-wrap: wrap;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 0.35rem;
+        }
+
+        .legend-box {
+            width: 12px;
+            height: 12px;
+            border-radius: 3px;
+        }
+
+        .memory-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(42px, 1fr));
+            gap: 6px;
+            max-height: 340px;
+            overflow-y: auto;
+            padding: 0.5rem;
+            background: rgba(0, 0, 0, 0.2);
+            border-radius: 12px;
+            border: 1px solid var(--border-color);
+        }
+
+        .mem-cell {
+            aspect-ratio: 1;
+            border-radius: 8px;
+            background: #1e293b;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Fira Code', monospace;
+            font-size: 0.75rem;
+            position: relative;
+            transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+            user-select: none;
+        }
+
+        .mem-cell .idx {
+            font-size: 0.6rem;
+            color: var(--text-dim);
+            position: absolute;
+            top: 2px;
+            left: 3px;
+        }
+
+        .mem-cell .val {
+            font-weight: 600;
+            margin-top: 4px;
+        }
+
+        .mem-cell.excluded {
+            opacity: 0.25;
+            background: #0f172a;
+        }
+
+        .mem-cell.slice-member {
+            border-color: rgba(99, 102, 241, 0.3);
+            background: rgba(99, 102, 241, 0.08);
+        }
+
+        .mem-cell.active-read {
+            transform: scale(1.1);
+            z-index: 10;
+            box-shadow: 0 0 15px currentColor;
+            border-color: #ffffff !important;
+            font-weight: bold;
+        }
+
+        .mem-cell.copied-write {
+            transform: scale(1.05);
+            z-index: 5;
+            box-shadow: 0 0 12px currentColor;
+            border-color: #ffffff !important;
+        }
+
+        /* Workers Center Panel */
+        .workers-panel {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 1.5rem;
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+
+        .worker-list {
+            display: flex;
+            flex-direction: column;
+            gap: 0.85rem;
+            max-height: 380px;
+            overflow-y: auto;
+        }
+
+        .worker-card {
+            background: rgba(15, 23, 42, 0.6);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 0.85rem 1rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            transition: all 0.25s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .worker-card.active {
+            border-color: var(--worker-color, var(--primary));
+            box-shadow: 0 0 12px rgba(99, 102, 241, 0.2);
+            background: rgba(30, 41, 59, 0.8);
+        }
+
+        .worker-card.completed {
+            border-color: var(--accent-emerald);
+            background: rgba(16, 185, 129, 0.05);
+        }
+
+        .worker-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.85rem;
+        }
+
+        .worker-title {
+            font-family: 'Fira Code', monospace;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+        }
+
+        .worker-status {
+            font-size: 0.75rem;
+            padding: 0.15rem 0.5rem;
+            border-radius: 9999px;
+            font-weight: 600;
+            text-transform: uppercase;
+        }
+
+        .status-idle {
+            background: rgba(100, 116, 139, 0.2);
+            color: var(--text-muted);
+        }
+
+        .status-running {
+            background: rgba(99, 102, 241, 0.2);
+            color: #a5b4fc;
+        }
+
+        .status-done {
+            background: rgba(16, 185, 129, 0.2);
+            color: var(--accent-emerald);
+        }
+
+        .worker-details {
+            font-family: 'Fira Code', monospace;
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.3rem;
+            background: rgba(0, 0, 0, 0.2);
+            padding: 0.4rem 0.6rem;
+            border-radius: 6px;
+        }
+
+        .progress-bar-bg {
+            height: 4px;
+            background: rgba(255, 255, 255, 0.08);
+            border-radius: 2px;
+            overflow: hidden;
+        }
+
+        .progress-bar-fill {
+            height: 100%;
+            width: 0%;
+            background: var(--worker-color, var(--primary));
+            transition: width 0.3s ease;
+        }
+
+        /* Execution Log */
+        .log-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 1.25rem 1.5rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+        }
+
+        .log-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 0.5rem;
+        }
+
+        .log-console {
+            font-family: 'Fira Code', monospace;
+            font-size: 0.8rem;
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 10px;
+            padding: 0.75rem 1rem;
+            max-height: 140px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 0.35rem;
+            border: 1px solid var(--border-color);
+        }
+
+        .log-line {
+            line-height: 1.4;
+            color: var(--text-muted);
+        }
+
+        .log-line .highlight {
+            color: var(--accent-cyan);
+            font-weight: 600;
+        }
+
+        .log-line .math {
+            color: var(--accent-amber);
+        }
+
+        .log-line .success {
+            color: var(--accent-emerald);
+        }
+
+        /* Thread Color Themes */
+        .t-color-0 {
+            --worker-color: #6366f1;
+            color: #a5b4fc;
+        }
+
+        .t-color-1 {
+            --worker-color: #06b6d4;
+            color: #67e8f9;
+        }
+
+        .t-color-2 {
+            --worker-color: #10b981;
+            color: #6ee7b7;
+        }
+
+        .t-color-3 {
+            --worker-color: #f59e0b;
+            color: #fde68a;
+        }
+
+        .t-color-4 {
+            --worker-color: #a855f7;
+            color: #e9d5ff;
+        }
+
+        .t-color-5 {
+            --worker-color: #f43f5e;
+            color: #fecdd3;
+        }
+
+        .t-color-6 {
+            --worker-color: #3b82f6;
+            color: #93c5fd;
+        }
+
+        .t-color-7 {
+            --worker-color: #14b8a6;
+            color: #99f6e4;
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="header-title">
+        <h1>
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+                 stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+                <polyline points="2 17 12 22 22 17"></polyline>
+                <polyline points="2 12 12 17 22 12"></polyline>
+            </svg>
+            NDArray Slicing Parallel Execution Visualizer
+        </h1>
+        <p>Interactive step-by-step breakdown of Java 22+ FFM Parallel Native Copy (<code>copyFrom_Big</code>)</p>
+    </div>
+    <span class="badge-method">NDArray.copyFrom_Big()</span>
+</header>
+
+<!-- Controls Card -->
+<div class="controls-card">
+    <div class="control-group">
+        <label for="presetSelect" style="font-size:0.85rem; font-weight:600; color:var(--text-muted);">Preset
+            Scenario:</label>
+        <select id="presetSelect" onchange="loadPreset()">
+            <option value="3d_contiguous">3D Tensor: [2, 3, 4] -> Slice axis 1 (Contiguous 4-float blocks)</option>
+            <option value="2d_large">2D Matrix: [8, 6] -> Slice cols [1..4] (8 Parallel Workers)</option>
+            <option value="3d_fixed_inner">3D Non-Contiguous: [3, 4, 2] -> Fix innermost axis (1-float blocks)</option>
+        </select>
+    </div>
+
+    <div class="control-group">
+        <button id="btnPlay" class="btn btn-primary" onclick="togglePlay()">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                <polygon points="5 3 19 12 5 21 5 3"></polygon>
+            </svg>
+            Auto Play
+        </button>
+        <button id="btnStep" class="btn" onclick="stepNext()">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="9 18 15 12 9 6"></polyline>
+            </svg>
+            Step Forward
+        </button>
+        <button id="btnReset" class="btn" onclick="resetSimulation()">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+                <path d="M3 3v5h5"></path>
+            </svg>
+            Reset
+        </button>
+    </div>
+
+    <div class="speed-slider">
+        <span>Speed:</span>
+        <input type="range" id="speedRange" min="200" max="2000" step="100" value="800" onchange="updateSpeed()">
+        <span id="speedVal" style="font-family:'Fira Code';">800ms</span>
+    </div>
+</div>
+
+<!-- Metrics Banner -->
+<div class="metrics-grid">
+    <div class="metric-card">
+        <span class="metric-label">Source Shape</span>
+        <span class="metric-value" id="mSourceShape">[2, 3, 4]</span>
+        <span class="metric-sub" id="mSourceTotal">Total: 24 floats (96 bytes)</span>
+    </div>
+    <div class="metric-card">
+        <span class="metric-label">Slice Bounds (min / max)</span>
+        <span class="metric-value" id="mBounds">min=[0,1,0] max=[2,3,4]</span>
+        <span class="metric-sub" id="mTargetShape">Target Shape: [2, 2, 4] (Rank 3)</span>
+    </div>
+    <div class="metric-card">
+        <span class="metric-label">Contiguous Block Size</span>
+        <span class="metric-value" id="mBlockSize" style="color:var(--accent-emerald);">4 Floats (16 B)</span>
+        <span class="metric-sub" id="mInnermostCont">Innermost Axis Contiguous: YES</span>
+    </div>
+    <div class="metric-card">
+        <span class="metric-label">Parallel Outer Jobs</span>
+        <span class="metric-value" id="mOuterCount" style="color:var(--accent-cyan);">outerCount = 4</span>
+        <span class="metric-sub">LongStream.parallel() Tasks</span>
+    </div>
+</div>
+
+<!-- Workspace Grid -->
+<div class="workspace-grid">
+
+    <!-- Source Memory Panel -->
+    <div class="panel-card">
+        <div class="panel-header">
+            <h2>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2">
+                    <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
+                    <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
+                    <path d="M21 19c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
+                </svg>
+                Source Memory Segment
+            </h2>
+            <span class="metric-sub">Row-Major Order</span>
+        </div>
+
+        <div class="memory-container">
+            <div class="memory-legend">
+                <div class="legend-item">
+                    <div class="legend-box" style="background:#0f172a; border:1px solid #334155;"></div>
+                    Excluded
+                </div>
+                <div class="legend-item">
+                    <div class="legend-box" style="background:rgba(99,102,241,0.3);"></div>
+                    Slice Target
+                </div>
+                <div class="legend-item">
+                    <div class="legend-box" style="background:var(--accent-amber);"></div>
+                    Active Read
+                </div>
+            </div>
+
+            <div id="sourceMemGrid" class="memory-grid">
+                <!-- Memory cells injected dynamically -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Center: Worker Threads Pool -->
+    <div class="workers-panel">
+        <div class="panel-header">
+            <h2>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent-cyan)"
+                     stroke-width="2">
+                    <rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect>
+                    <rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect>
+                    <line x1="6" y1="6" x2="6.01" y2="6"></line>
+                    <line x1="6" y1="18" x2="6.01" y2="18"></line>
+                </svg>
+                Parallel Worker Threads
+            </h2>
+            <span class="metric-sub" id="workerCountLabel">4 Threads</span>
+        </div>
+
+        <div id="workerList" class="worker-list">
+            <!-- Worker cards injected dynamically -->
+        </div>
+    </div>
+
+    <!-- Target Memory Panel -->
+    <div class="panel-card">
+        <div class="panel-header">
+            <h2>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent-emerald)"
+                     stroke-width="2">
+                    <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+                    <polyline points="22 4 12 14.01 9 11.01"></polyline>
+                </svg>
+                Target Memory Segment
+            </h2>
+            <span class="metric-sub">Sliced Off-Heap Buffer</span>
+        </div>
+
+        <div class="memory-container">
+            <div class="memory-legend">
+                <div class="legend-item">
+                    <div class="legend-box" style="background:#1e293b;"></div>
+                    Unfilled
+                </div>
+                <div class="legend-item">
+                    <div class="legend-box" style="background:var(--accent-emerald);"></div>
+                    Copied Chunk
+                </div>
+            </div>
+
+            <div id="targetMemGrid" class="memory-grid">
+                <!-- Memory cells injected dynamically -->
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<!-- Execution Log -->
+<div class="log-card">
+    <div class="log-header">
+        <span>Execution Log & Coordinate Decomposition</span>
+        <span id="stepCounter" style="font-family:'Fira Code'; font-size:0.8rem;">Step 0 / 4</span>
+    </div>
+    <div id="logConsole" class="log-console">
+        <div class="log-line">System initialized. Click <span class="highlight">Auto Play</span> or <span
+                class="highlight">Step Forward</span> to start parallel slice copy simulation.
+        </div>
+    </div>
+</div>
+
+<script>
+    // Preset Definitions
+    const PRESETS = {
+        "3d_contiguous": {
+            name: "3D Tensor: [2, 3, 4] -> Slice axis 1",
+            sourceShape: [2, 3, 4],
+            min: [0, 1, 0],
+            max: [2, 3, 4],
+            description: "Axis 2 is contiguous (4 floats per chunk). 4 parallel tasks."
+        },
+        "2d_large": {
+            name: "2D Matrix: [8, 6] -> Slice cols [1..5]",
+            sourceShape: [8, 6],
+            min: [0, 1],
+            max: [8, 5],
+            description: "Axis 1 is contiguous (4 floats per chunk). 8 parallel tasks."
+        },
+        "3d_fixed_inner": {
+            name: "3D Non-Contiguous: [3, 4, 2] -> Fix innermost axis",
+            sourceShape: [3, 4, 2],
+            min: [0, 0, 1],
+            max: [3, 4, 1],
+            description: "Axis 2 is fixed (1 float per chunk). 12 parallel tasks."
+        }
+    };
+
+    let currentPreset = PRESETS["3d_contiguous"];
+    let isPlaying = false;
+    let playInterval = null;
+    let stepDelay = 800;
+
+    let state = {
+        sourceTotal: 0,
+        targetTotal: 0,
+        sourceStrides: [],
+        outerCount: 0,
+        outerDimsCount: 0,
+        isInnermostContiguous: false,
+        contiguousElements: 0,
+        contiguousBytes: 0,
+        tasks: [],
+        currentStep: 0
+    };
+
+    function initSimulation() {
+        const presetKey = document.getElementById("presetSelect").value;
+        currentPreset = PRESETS[presetKey];
+
+        const shape = currentPreset.sourceShape;
+        const rank = shape.length;
+        const min = currentPreset.min;
+        const max = currentPreset.max;
+
+        // Compute Strides
+        state.sourceStrides = new Array(rank);
+        let currentStride = 1;
+        for (let i = rank - 1; i >= 0; i--) {
+            state.sourceStrides[i] = currentStride;
+            currentStride *= shape[i];
+        }
+
+        state.sourceTotal = shape.reduce((a, b) => a * b, 1);
+
+        // Last varying dim
+        let lastVaryingDim = -1;
+        for (let i = rank - 1; i >= 0; i--) {
+            if (max[i] > min[i]) {
+                lastVaryingDim = i;
+                break;
+            }
+        }
+
+        state.isInnermostContiguous = (lastVaryingDim === rank - 1);
+        state.contiguousElements = state.isInnermostContiguous ? (max[rank - 1] - min[rank - 1]) : 1;
+        state.contiguousBytes = state.contiguousElements * 4;
+
+        state.outerDimsCount = state.isInnermostContiguous ? rank - 1 : rank;
+        state.outerCount = 1;
+        for (let i = 0; i < state.outerDimsCount; i++) {
+            if (max[i] > min[i]) {
+                state.outerCount *= (max[i] - min[i]);
+            }
+        }
+
+        state.targetTotal = state.outerCount * state.contiguousElements;
+
+        // Generate parallel tasks
+        state.tasks = [];
+        for (let outerIdx = 0; outerIdx < state.outerCount; outerIdx++) {
+            let tempIdx = outerIdx;
+            let srcElemOffset = 0;
+            let coords = [];
+
+            for (let i = state.outerDimsCount - 1; i >= 0; i--) {
+                if (min[i] === max[i]) {
+                    srcElemOffset += min[i] * state.sourceStrides[i];
+                    coords[i] = min[i];
+                } else {
+                    let dimSize = max[i] - min[i];
+                    let coordInDim = min[i] + (tempIdx % dimSize);
+                    tempIdx = Math.floor(tempIdx / dimSize);
+                    srcElemOffset += coordInDim * state.sourceStrides[i];
+                    coords[i] = coordInDim;
+                }
+            }
+
+            if (state.isInnermostContiguous) {
+                srcElemOffset += min[rank - 1] * state.sourceStrides[rank - 1];
+                coords[rank - 1] = min[rank - 1];
+            }
+
+            let dstElemOffset = outerIdx * state.contiguousElements;
+
+            state.tasks.push({
+                id: outerIdx,
+                coords: coords,
+                srcElemOffset: srcElemOffset,
+                dstElemOffset: dstElemOffset,
+                status: 'idle'
+            });
+        }
+
+        state.currentStep = 0;
+
+        updateMetricsUI();
+        renderMemoryGrids();
+        renderWorkersUI();
+        resetLog();
+    }
+
+    function updateMetricsUI() {
+        document.getElementById("mSourceShape").textContent = JSON.stringify(currentPreset.sourceShape);
+        document.getElementById("mSourceTotal").textContent = `Total: ${state.sourceTotal} floats (${state.sourceTotal * 4} bytes)`;
+        document.getElementById("mBounds").textContent = `min=${JSON.stringify(currentPreset.min)} max=${JSON.stringify(currentPreset.max)}`;
+        document.getElementById("mBlockSize").textContent = `${state.contiguousElements} Floats (${state.contiguousBytes} B)`;
+        document.getElementById("mInnermostCont").textContent = `Innermost Axis Contiguous: ${state.isInnermostContiguous ? 'YES' : 'NO'}`;
+        document.getElementById("mOuterCount").textContent = `outerCount = ${state.outerCount}`;
+        document.getElementById("workerCountLabel").textContent = `${state.outerCount} Worker Tasks`;
+    }
+
+    function renderMemoryGrids() {
+        const srcGrid = document.getElementById("sourceMemGrid");
+        const dstGrid = document.getElementById("targetMemGrid");
+
+        srcGrid.innerHTML = "";
+        dstGrid.innerHTML = "";
+
+        // Helper to test if index is in slice
+        const isIndexInSlice = (flatIdx) => {
+            let temp = flatIdx;
+            let coords = [];
+            const shape = currentPreset.sourceShape;
+            for (let i = 0; i < shape.length; i++) {
+                coords.push(Math.floor(temp / state.sourceStrides[i]));
+                temp %= state.sourceStrides[i];
+            }
+            for (let i = 0; i < shape.length; i++) {
+                if (coords[i] < currentPreset.min[i] || coords[i] >= currentPreset.max[i]) return false;
+            }
+            return true;
+        };
+
+        for (let i = 0; i < state.sourceTotal; i++) {
+            const cell = document.createElement("div");
+            cell.className = "mem-cell";
+            cell.id = `src-cell-${i}`;
+            const inSlice = isIndexInSlice(i);
+            if (inSlice) cell.classList.add("slice-member");
+            else cell.classList.add("excluded");
+
+            cell.innerHTML = `<span class="idx">${i}</span><span class="val">${(i * 1.5).toFixed(1)}</span>`;
+            srcGrid.appendChild(cell);
+        }
+
+        for (let i = 0; i < state.targetTotal; i++) {
+            const cell = document.createElement("div");
+            cell.className = "mem-cell";
+            cell.id = `dst-cell-${i}`;
+            cell.innerHTML = `<span class="idx">${i}</span><span class="val">-</span>`;
+            dstGrid.appendChild(cell);
+        }
+    }
+
+    function renderWorkersUI() {
+        const list = document.getElementById("workerList");
+        list.innerHTML = "";
+
+        state.tasks.forEach((task, idx) => {
+            const card = document.createElement("div");
+            card.className = `worker-card t-color-${idx % 8}`;
+            card.id = `worker-card-${task.id}`;
+
+            card.innerHTML = `
+                    <div class="worker-header">
+                        <span class="worker-title">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+                            Worker Task ${task.id}
+                        </span>
+                        <span id="worker-status-${task.id}" class="worker-status status-idle">IDLE</span>
+                    </div>
+                    <div class="worker-details">
+                        <span>srcOffset: <b>${task.srcElemOffset * 4}B</b></span>
+                        <span>dstOffset: <b>${task.dstElemOffset * 4}B</b></span>
+                    </div>
+                    <div class="progress-bar-bg">
+                        <div id="worker-prog-${task.id}" class="progress-bar-fill"></div>
+                    </div>
+                `;
+            list.appendChild(card);
+        });
+    }
+
+    function stepNext() {
+        if (state.currentStep >= state.tasks.length) {
+            if (isPlaying) togglePlay();
+            return;
+        }
+
+        const task = state.tasks[state.currentStep];
+        task.status = 'running';
+
+        // Highlight worker
+        const wCard = document.getElementById(`worker-card-${task.id}`);
+        const wStatus = document.getElementById(`worker-status-${task.id}`);
+        const wProg = document.getElementById(`worker-prog-${task.id}`);
+
+        wCard.classList.add("active");
+        wStatus.className = "worker-status status-running";
+        wStatus.textContent = "RUNNING";
+        wProg.style.width = "50%";
+
+        // Highlight source cells
+        for (let k = 0; k < state.contiguousElements; k++) {
+            const sCell = document.getElementById(`src-cell-${task.srcElemOffset + k}`);
+            if (sCell) {
+                sCell.classList.add("active-read");
+                sCell.style.color = getComputedStyle(wCard).getPropertyValue('--worker-color');
+            }
+        }
+
+        // Write to target cells after small delay
+        setTimeout(() => {
+            for (let k = 0; k < state.contiguousElements; k++) {
+                const srcCell = document.getElementById(`src-cell-${task.srcElemOffset + k}`);
+                const dCell = document.getElementById(`dst-cell-${task.dstElemOffset + k}`);
+                if (dCell) {
+                    dCell.classList.add("copied-write");
+                    dCell.style.background = getComputedStyle(wCard).getPropertyValue('--worker-color');
+                    dCell.style.color = "#ffffff";
+                    dCell.querySelector(".val").textContent = srcCell ? srcCell.querySelector(".val").textContent : "1.0";
+                }
+                if (srcCell) srcCell.classList.remove("active-read");
+            }
+
+            task.status = 'done';
+            wCard.classList.remove("active");
+            wCard.classList.add("completed");
+            wStatus.className = "worker-status status-done";
+            wStatus.textContent = "DONE";
+            wProg.style.width = "100%";
+
+            logMessage(`Worker ${task.id} copied ${state.contiguousElements} floats (${state.contiguousBytes}B) from srcOffset ${task.srcElemOffset * 4}B to dstOffset ${task.dstElemOffset * 4}B`, 'success');
+
+            state.currentStep++;
+            document.getElementById("stepCounter").textContent = `Step ${state.currentStep} / ${state.tasks.length}`;
+
+            if (state.currentStep >= state.tasks.length) {
+                logMessage(`Parallel slice copy completed successfully across ${state.tasks.length} worker threads!`, 'success');
+                if (isPlaying) togglePlay();
+            }
+        }, stepDelay * 0.4);
+    }
+
+    function togglePlay() {
+        isPlaying = !isPlaying;
+        const btn = document.getElementById("btnPlay");
+        if (isPlaying) {
+            btn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg> Pause`;
+            btn.classList.replace("btn-primary", "btn");
+            playInterval = setInterval(stepNext, stepDelay);
+        } else {
+            btn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg> Auto Play`;
+            btn.classList.replace("btn", "btn-primary");
+            clearInterval(playInterval);
+        }
+    }
+
+    function resetSimulation() {
+        if (isPlaying) togglePlay();
+        initSimulation();
+    }
+
+    function updateSpeed() {
+        const val = document.getElementById("speedRange").value;
+        stepDelay = parseInt(val);
+        document.getElementById("speedVal").textContent = `${stepDelay}ms`;
+        if (isPlaying) {
+            clearInterval(playInterval);
+            playInterval = setInterval(stepNext, stepDelay);
+        }
+    }
+
+    function loadPreset() {
+        if (isPlaying) togglePlay();
+        initSimulation();
+    }
+
+    function resetLog() {
+        const consoleEl = document.getElementById("logConsole");
+        consoleEl.innerHTML = `<div class="log-line">Scenario loaded: <span class="highlight">${currentPreset.name}</span></div>
+            <div class="log-line">Memory layout initialized. Prepared <span class="math">${state.outerCount} parallel worker tasks</span> (Block size: ${state.contiguousElements} floats / ${state.contiguousBytes}B).</div>`;
+        document.getElementById("stepCounter").textContent = `Step 0 / ${state.tasks.length}`;
+    }
+
+    function logMessage(msg, type = '') {
+        const consoleEl = document.getElementById("logConsole");
+        const line = document.createElement("div");
+        line.className = `log-line ${type}`;
+        line.innerHTML = `[${new Date().toLocaleTimeString().split(' ')[0]}] ${msg}`;
+        consoleEl.appendChild(line);
+        consoleEl.scrollTop = consoleEl.scrollHeight;
+    }
+
+    // Initialize on load
+    window.addEventListener("DOMContentLoaded", () => {
+        initSimulation();
+    });
+</script>
+</body>
+</html>
