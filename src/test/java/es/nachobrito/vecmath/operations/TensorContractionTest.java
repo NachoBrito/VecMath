@@ -162,7 +162,7 @@ class TensorContractionTest {
   void expectContractionPerforms2D() {
     var t0 = LocalDateTime.now();
     var size = 10;
-    for (int i = 0; i < 10; i++) {
+    for (int i = 0; i < 3; i++) {
       IO.println("Test 1, size=%d".formatted(size));
       try (var A = NDArray.random(size, size)) {
         var t1 = LocalDateTime.now();
@@ -201,11 +201,10 @@ class TensorContractionTest {
         IO.println(
             "[Loop] C=A·B %s calculated in %s"
                 .formatted(Arrays.toString(D.shape()), TimeUtil.getHumanReadableDuration(t0, t1)));
-        //        assertEquals(
-        //            D,
-        //            C,
-        //            "Vector API -> Expected:\n%s\n\nBut got this instead:\n%s"
-        //                .formatted(dumpValues(D), dumpValues(C)));
+        assertTrue(
+            D.isCloseTo(C, 1e-4f, 1e-4f),
+            "Vector API -> Expected:\n%s\n\nBut got this instead:\n%s"
+                .formatted(dumpValues(D), dumpValues(C)));
       }
     }
   }

@@ -262,4 +262,25 @@ class NDArrayTest {
       }
     }
   }
+
+  @Test
+  void expectIsCloseToWorks() {
+    try (var a = NDArray.of(new float[] {1.0f, 2.0f, 3.0f});
+         var b = NDArray.of(new float[] {1.00001f, 1.99999f, 3.00002f});
+         var c = NDArray.of(new float[] {1.1f, 2.0f, 3.0f});
+         var d = NDArray.of(new float[][] {{1.0f}, {2.0f}, {3.0f}})) {
+
+      // Identical or within small tolerance
+      assertTrue(a.isCloseTo(a));
+      assertTrue(a.isCloseTo(b, 1e-4f));
+      assertTrue(a.isCloseTo(b, 1e-4f, 1e-4f));
+
+      // Outside tolerance
+      assertFalse(a.isCloseTo(c, 1e-3f));
+      assertFalse(a.isCloseTo(null));
+
+      // Shape mismatch
+      assertFalse(a.isCloseTo(d));
+    }
+  }
 }

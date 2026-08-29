@@ -398,6 +398,60 @@ public class NDArray implements AutoCloseable {
     }
   }
 
+  /**
+   * Returns true if two arrays have the same shape and all corresponding elements are equal
+   * within specified absolute and relative tolerances (similar to NumPy's allclose).
+   *
+   * <p>Elements a and b are considered close if:
+   * <pre>|a - b| &le; (atol + rtol &times; |b|)</pre>
+   *
+   * @param other the other NDArray to compare with
+   * @param atol absolute tolerance
+   * @param rtol relative tolerance
+   * @return true if all elements satisfy the tolerance condition, false otherwise
+   */
+  public boolean isCloseTo(NDArray other, float atol, float rtol) {
+    if (other == null || !Arrays.equals(this.lengths, other.lengths)) {
+      return false;
+    }
+    long total = this.size();
+    for (long i = 0; i < total; i++) {
+      float a = this.values.getAtIndex(ValueLayout.JAVA_FLOAT, i);
+      float b = other.values.getAtIndex(ValueLayout.JAVA_FLOAT, i);
+      if (Float.isNaN(a) && Float.isNaN(b)) {
+        continue;
+      }
+      if (Float.isInfinite(a) && Float.isInfinite(b) && Math.signum(a) == Math.signum(b)) {
+        continue;
+      }
+      if (Math.abs(a - b) > (atol + rtol * Math.abs(b))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Returns true if two arrays are element-wise equal within an absolute tolerance.
+   *
+   * @param other the other NDArray to compare with
+   * @param tolerance absolute tolerance
+   * @return true if all elements satisfy |a - b| &le; tolerance
+   */
+  public boolean isCloseTo(NDArray other, float tolerance) {
+    return isCloseTo(other, tolerance, 0.0f);
+  }
+
+  /**
+   * Returns true if two arrays are element-wise equal within default tolerance (1e-5).
+   *
+   * @param other the other NDArray to compare with
+   * @return true if all elements satisfy |a - b| &le; (1e-5 + 1e-5 * |b|)
+   */
+  public boolean isCloseTo(NDArray other) {
+    return isCloseTo(other, 1e-5f, 1e-5f);
+  }
+
   @Override
   public boolean equals(Object o) {
     if (o == null || getClass() != o.getClass()) return false;
